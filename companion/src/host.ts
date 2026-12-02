@@ -6,7 +6,11 @@ import { loadConfig } from './config.ts';
 import { MessageDecoder, encodeMessage } from './framing.ts';
 import { log } from './log.ts';
 import { MenuActivity, startMenuBar, type MenuStatus } from './menubar.ts';
-import { findClone, inspectWorkspace, saveWorkspace } from './repo.ts';
+import { canPickFolder, pickFolder } from './picker.ts';
+import { cloneRepo } from './clone.ts';
+import { run } from './exec.ts';
+import { contractHome } from './paths.ts';
+import { findClone, inspectWorkspace, probeFolder, saveWorkspace } from './repo.ts';
 import { handleAsk } from './session.ts';
 import { ValidationError, validateMessage } from './validate.ts';
 import { enforceRetention } from './worktree.ts';
@@ -92,7 +96,7 @@ export function startHost(origin: string | undefined): void {
             requestId: message.requestId,
             version: QUACK_VERSION,
             protocol: PROTOCOL_VERSION,
-            capabilities: { workspace: true },
+            capabilities: { workspace: true, pickFolder: canPickFolder(), clone: true },
             agents: ids.flatMap((id) => done.get(id) ?? []),
             pending: ids.filter((id) => !done.has(id)),
           });
@@ -133,6 +137,56 @@ export function startHost(origin: string | undefined): void {
             });
           });
         break;
+      case 'pick_folder': {
+        const prompt = message.pr
+          ? `Choose your clone of ${message.pr.owner}/${message.pr.repo}, or the folder that holds your repos.`
+          : 'Choose the folder that holds your repos.';
+        const controller = new AbortController();
+        running.set(message.requestId, controller);
+        pickFolder(prompt, controller.signal)
+          .then(async (result) => {
+            const probe = !result.path
+              ? undefined
+              : result.readable
+                ? await probeFolder(result.path)
+                : { path: contractHome(result.path), kind: 'folder' as const, state: 'blocked' as const, repoCount: 0 };
+            send({ type: 'folder_picked', requestId: message.requestId, ...result, ...(probe && { probe }) });
+          })
+          .catch((err) => {
+            log('pick folder failed', String(err));
+            send({ type: 'folder_picked', requestId: message.requestId, path: null, error: 'The folder dialog could not open.' });
+          })
+          .finally(() => running.delete(message.requestId));
+        break;
+      }
+      case 'clone_repo': {
+        const controller = new AbortController();
+        running.set(message.requestId, controller);
+        showMenu(activity.begin(message.requestId, `Cloning ${message.pr.owner}/${message.pr.repo}`));
+        cloneRepo(message.pr, message.into, controller.signal, (phase, percent) =>
+          send({ type: 'clone_progress', requestId: message.requestId, phase, ...(percent !== undefined && { percent }) }),
+        )
+          .catch((err): { error: string } => {
+            log('clone failed', String(err));
+            return { error: (err as Error).message };
+          })
+          .then((result) => send({ type: 'cloned', requestId: message.requestId, ...result }))
+          .finally(() => {
+            running.delete(message.requestId);
+            showMenu(activity.end(message.requestId));
+          });
+        break;
+      }
+      case 'open_privacy_settings': {
+        if (process.platform !== 'darwin') {
+          send({ type: 'action_result', requestId: message.requestId, ok: false, error: 'Only available on macOS.' });
+          break;
+        }
+        run('/usr/bin/open', ['x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders'], { timeoutMs: 10_000 }).then(
+          (res) => send({ type: 'action_result', requestId: message.requestId, ok: res.code === 0, ...(res.code !== 0 && { error: 'System Settings did not open.' }) }),
+        );
+        break;
+      }
       case 'workspace_save':
         saveWorkspace(message)
           .then((result) => send({ type: 'workspace', requestId: message.requestId, ...result }))

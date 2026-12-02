@@ -112,7 +112,7 @@ yarn test                                   # Run companion unit tests
 yarn typecheck                              # Type-check all workspaces
 ```
 
-To load your local build in Chrome, Edge, or Brave: open `chrome://extensions` (`brave://extensions` in Brave), enable **Developer mode**, click **Load unpacked**, and select `extension/.output/chrome-mv3` (uses `DEV_EXTENSION_ID`, requires `yarn install-host`).
+To load your local build in Chrome, Edge, or Brave: open `chrome://extensions` (`brave://extensions` in Brave), enable **Developer mode**, click **Load unpacked**, and select `extension/dist/chrome-mv3` (uses `DEV_EXTENSION_ID`, requires `yarn install-host`).
 
 ## Further Reading
 

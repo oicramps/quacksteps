@@ -1,6 +1,8 @@
 // Talks to the built companion over the same stdio framing Chrome uses.
 //
 //   node scripts/harness.mjs status
+//   node scripts/harness.mjs pick [--repo owner/repo]
+//   node scripts/harness.mjs workspace [--repo owner/repo]
 //   node scripts/harness.mjs ask --pr ProjetoParcas/mynah#14 --agent cursor \
 //     --question "Do we already have something that does this?" \
 //     [--path src/x.ts --start 10 --end 20] [--model gpt-5] [--session <id>] [--cancel-after 5000]
@@ -63,6 +65,14 @@ function onMessage(msg) {
     console.log(JSON.stringify(msg, null, 2));
     return finish();
   }
+  if (msg.type === 'workspace') {
+    console.log(t(), JSON.stringify(msg, null, 2));
+    return finish();
+  }
+  if (msg.type === 'folder_picked') {
+    console.log(JSON.stringify(msg, null, 2));
+    return finish();
+  }
   if (msg.type === 'progress') return console.log(t(), 'progress', msg.step, msg.detail ?? '');
   const ev = msg.event;
   if (ev.type === 'text') {
@@ -81,6 +91,10 @@ function onMessage(msg) {
 
 if (command === 'status') {
   send({ type: 'status', requestId: 'h-status' });
+} else if (command === 'pick') {
+  send({ type: 'pick_folder', requestId: 'h-pick', ...(opts.repo && { pr: { owner: opts.repo.split('/')[0], repo: opts.repo.split('/')[1] } }) });
+} else if (command === 'workspace') {
+  send({ type: 'workspace_check', requestId: 'h-ws', ...(opts.repo && { pr: { owner: opts.repo.split('/')[0], repo: opts.repo.split('/')[1] } }) });
 } else if (command === 'ask') {
   const m = (opts.pr ?? '').match(/^([^/]+)\/([^#]+)#(\d+)$/);
   if (!m) throw new Error('--pr owner/repo#number is required');
@@ -104,6 +118,6 @@ if (command === 'status') {
     }, Number(opts['cancel-after']));
   }
 } else {
-  console.log('usage: harness.mjs status | ask --pr owner/repo#n [...]');
+  console.log('usage: harness.mjs status | pick [--repo owner/repo] | workspace [--repo owner/repo] | ask --pr owner/repo#n [...]');
   process.exit(1);
 }

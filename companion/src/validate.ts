@@ -164,8 +164,22 @@ export function validateMessage(raw: unknown): ExtensionMessage {
         ...(w.pr !== undefined && { pr: validateWorkspacePr(w.pr) }),
       };
     }
+    case 'pick_folder': {
+      const w = raw as { pr?: unknown };
+      return {
+        type: 'pick_folder',
+        requestId: m.requestId,
+        ...(w.pr !== undefined && { pr: validateWorkspacePr(w.pr) }),
+      };
+    }
+    case 'clone_repo': {
+      const c = raw as { pr?: unknown; into?: unknown };
+      return { type: 'clone_repo', requestId: m.requestId, pr: validateWorkspacePr(c.pr), into: validateConfigPath(c.into, 'into') };
+    }
+    case 'open_privacy_settings':
+      return { type: 'open_privacy_settings', requestId: m.requestId };
     case 'workspace_save': {
-      const w = raw as { scanRoots?: unknown; addPath?: unknown; repoPaths?: unknown; pr?: unknown };
+      const w = raw as { scanRoots?: unknown; addPath?: unknown; repoPaths?: unknown; pr?: unknown; housekeeping?: unknown };
       const out: Extract<ExtensionMessage, { type: 'workspace_save' }> = {
         type: 'workspace_save',
         requestId: m.requestId,
@@ -187,6 +201,18 @@ export function validateMessage(raw: unknown): ExtensionMessage {
         );
       }
       if (w.pr !== undefined) out.pr = validateWorkspacePr(w.pr);
+      if (w.housekeeping !== undefined) {
+        const h = w.housekeeping as { retentionDays?: unknown; maxWorktrees?: unknown } | null;
+        if (!h || typeof h !== 'object' || Array.isArray(h)) fail('invalid housekeeping');
+        const count = (v: unknown, name: string, max: number) => {
+          if (typeof v !== 'number' || !Number.isInteger(v) || v < 1 || v > max) fail(`invalid ${name}`);
+          return v;
+        };
+        out.housekeeping = {
+          ...(h.retentionDays !== undefined && { retentionDays: count(h.retentionDays, 'retentionDays', 365) }),
+          ...(h.maxWorktrees !== undefined && { maxWorktrees: count(h.maxWorktrees, 'maxWorktrees', 500) }),
+        };
+      }
       return out;
     }
     default:

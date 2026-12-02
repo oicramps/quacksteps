@@ -71,11 +71,11 @@ export async function handleAsk(req: AskRequest, send: Send, signal: AbortSignal
         config.scanRoots.map(contractHome).find((r) => !r.startsWith('~/Documents') && !blocked.includes(r)) ?? '~/Projects';
       steps.push(
         {
-          text: 'Already cloned elsewhere? Run this with your clone’s path (or set "repoPaths" in ~/.quack/config.json), then click Retry:',
+          text: 'Already cloned elsewhere? Choose its folder in the panel (or Settings → Code folders), or run this with your clone’s path, then click Retry:',
           command: `~/.quack/bin/quack-companion link /path/to/${pr.repo} ${pr.owner}/${pr.repo}`,
         },
         {
-          text: `Not cloned yet? Clone it into ${cloneRoot} (or any folder in "scanRoots" in ~/.quack/config.json):`,
+          text: `Not cloned yet? Press Clone it for me in the panel, or clone it into ${cloneRoot} yourself:`,
           command: `git clone git@github.com:${pr.owner}/${pr.repo}.git ${cloneRoot}/${pr.repo}`,
         },
       );

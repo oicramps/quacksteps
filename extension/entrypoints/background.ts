@@ -66,7 +66,13 @@ export default defineBackground(() => {
       if (!owner) return;
       post(owner, { kind: 'companion', message: msg });
       const finished =
-        (msg.type === 'status' && !msg.pending?.length) || (msg.type === 'event' && (msg.event.type === 'done' || msg.event.type === 'error'));
+        (msg.type === 'status' && !msg.pending?.length) ||
+        msg.type === 'workspace' ||
+        msg.type === 'checks' ||
+        msg.type === 'folder_picked' ||
+        msg.type === 'cloned' ||
+        msg.type === 'action_result' ||
+        (msg.type === 'event' && (msg.event.type === 'done' || msg.event.type === 'error'));
       if (finished) owners.delete(msg.requestId);
     });
     port.onDisconnect.addListener(() => {
@@ -86,7 +92,8 @@ export default defineBackground(() => {
     port.onMessage.addListener((msg: ToBackground) => {
       if (msg.kind !== 'send') return;
       const message: ExtensionMessage = msg.message;
-      if (message.type === 'status' || message.type === 'ask') owners.set(message.requestId, port);
+      // Every request that gets a reply is routed back to the panel that sent it.
+      if (message.type !== 'cancel' && message.type !== 'close_session') owners.set(message.requestId, port);
       try {
         openNative().postMessage(message);
       } catch (err) {

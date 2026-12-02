@@ -488,3 +488,13 @@ test('an older companion version is detected numerically, not as text', () => {
   assert.ok(!isOlderVersion('0.3.0', '0.2.9'));
   assert.ok(!isOlderVersion('0.2.1-beta', '0.2.1'));
 });
+
+test('validateMessage accepts pick_folder with an optional repo and rejects a bad one', () => {
+  assert.deepEqual(validateMessage({ type: 'pick_folder', requestId: 'p1' }), { type: 'pick_folder', requestId: 'p1' });
+  assert.deepEqual(validateMessage({ type: 'pick_folder', requestId: 'p2', pr: { owner: 'acme', repo: 'web' } }), {
+    type: 'pick_folder',
+    requestId: 'p2',
+    pr: { owner: 'acme', repo: 'web' },
+  });
+  assert.throws(() => validateMessage({ type: 'pick_folder', requestId: 'p3', pr: { owner: '-x', repo: 'web' } }), ValidationError);
+});
