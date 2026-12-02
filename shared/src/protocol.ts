@@ -131,9 +131,42 @@ export interface WorkspaceSaveRequest {
   /** Remove or set repoPaths entries (null removes the key). */
   repoPaths?: Record<string, string | null>;
   pr?: WorkspacePrTarget;
+  /** Review-copy limits, saved into config.json. */
+  housekeeping?: Partial<Housekeeping>;
+}
+
+export interface Housekeeping {
+  retentionDays: number;
+  maxWorktrees: number;
+}
+
+/** Clones the PR's repo into one of the configured code folders. Replies with clone_progress, then cloned. */
+export interface CloneRepoRequest {
+  type: 'clone_repo';
+  requestId: string;
+  pr: WorkspacePrTarget;
+  /** One of the configured scanRoots, as reported in WorkspaceStatus.roots. */
+  into: string;
+}
+
+/** Opens System Settings at Privacy & Security → Files and Folders (macOS only). */
+export interface OpenPrivacySettingsRequest {
+  type: 'open_privacy_settings';
+  requestId: string;
+}
+
+/** Opens a native folder dialog on the user's machine. One at a time. */
+export interface PickFolderRequest {
+  type: 'pick_folder';
+  requestId: string;
+  /** Names the repo in the dialog's prompt when the panel is on a PR. */
+  pr?: WorkspacePrTarget;
 }
 
 export type ExtensionMessage =
+  | PickFolderRequest
+  | CloneRepoRequest
+  | OpenPrivacySettingsRequest
   | StatusRequest
   | AskRequest
   | CancelRequest
@@ -156,6 +189,10 @@ export interface RootCheck {
   path: string;
   state: RootState;
   repoCount: number;
+  /** Folder names of a few repos inside, sorted. */
+  repos?: string[];
+  /** True when the open PR's clone lives in this folder. */
+  hasPr?: boolean;
 }
 
 export interface RepoOverrideCheck {
@@ -174,6 +211,11 @@ export interface WorkspaceStatus {
   overrides: RepoOverrideCheck[];
   /** Total accessible git repositories across scanRoots and valid repoPaths. */
   totalRepos: number;
+  /** True when the companion can open System Settings at Files and Folders. */
+  canOpenPrivacySettings?: boolean;
+  housekeeping?: Housekeeping;
+  /** Where review copies (worktrees) live. */
+  worktreeRoot?: string;
   /** Present when checked for an open PR. */
   prMatch?: {
     repo: string;
@@ -190,7 +232,7 @@ export interface StatusResponse {
   /** PROTOCOL_VERSION of this companion. Missing on companions from before it existed. */
   protocol?: number;
   /** Feature flags advertised by the companion. */
-  capabilities?: { workspace?: boolean };
+  capabilities?: { workspace?: boolean; pickFolder?: boolean; clone?: boolean };
   /** The agents checked so far. */
   agents: AgentStatus[];
   /** Agents still being checked. A further status message follows until this is empty or absent. */
@@ -205,6 +247,54 @@ export interface WorkspaceResponse {
   error?: string;
   /** Human-readable note when a path was added/verified. */
   notice?: string;
+}
+
+export interface FolderPickedResponse {
+  type: 'folder_picked';
+  requestId: string;
+  /** Absolute path the user chose; null when they cancelled. */
+  path: string | null;
+  /** Whether the companion could list the folder right after it was chosen. */
+  readable?: boolean;
+  /** What the companion sees in the chosen folder: a single clone, or a folder of repos. */
+  probe?: FolderProbe;
+  error?: string;
+}
+
+export interface FolderProbe {
+  /** Home-relative display path. */
+  path: string;
+  kind: 'clone' | 'folder';
+  state: RootState;
+  repoCount: number;
+  repos?: string[];
+  /** For a clone: its github.com origin as owner/repo. */
+  origin?: string;
+}
+
+export interface CloneProgressResponse {
+  type: 'clone_progress';
+  requestId: string;
+  /** e.g. "Receiving objects". */
+  phase: string;
+  percent?: number;
+}
+
+export interface ClonedResponse {
+  type: 'cloned';
+  requestId: string;
+  /** Home-relative path of the new clone. Absent on failure. */
+  path?: string;
+  error?: string;
+  /** The command to run by hand when cloning failed. */
+  command?: string;
+}
+
+export interface ActionResultResponse {
+  type: 'action_result';
+  requestId: string;
+  ok: boolean;
+  error?: string;
 }
 
 export interface ChecksResponse {
@@ -228,7 +318,12 @@ export interface EventMessage {
   event: AgentEvent;
 }
 
-export type CompanionMessage = StatusResponse | ProgressMessage | EventMessage | ChecksResponse | WorkspaceResponse;
+export type CompanionMessage =
+  | FolderPickedResponse
+  | CloneProgressResponse
+  | ClonedResponse
+  | ActionResultResponse
+  | StatusResponse | ProgressMessage | EventMessage | ChecksResponse | WorkspaceResponse;
 
 export const PROGRESS_LABELS: Record<ProgressStep, string> = {
   finding_repo: 'Finding local clone',

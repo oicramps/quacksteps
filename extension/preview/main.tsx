@@ -10,6 +10,12 @@ import { seedStorage } from './mockBrowser';
 const params = new URLSearchParams(location.search);
 const scenario = params.get('scenario') ?? 'done';
 document.body.dataset.theme = params.get('theme') === 'dark' ? 'dark' : 'light';
+// `?frame` pins the panel to the side panel's usual size, for screenshots in a wide window.
+if (params.has('frame')) {
+  const style = document.createElement('style');
+  style.textContent = '#root { width: 420px; height: 860px; border-right: 1px solid #ccc } .panel { height: 860px }';
+  document.head.append(style);
+}
 
 const SHA = '44b360d9c1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6';
 const NEWER_SHA = '7be03f1a2b3c4d5e6f708192a3b4c5d6e7f80912';
@@ -176,19 +182,42 @@ const scripts: Record<string, Script> = {
 for (const s of AFTER_DONE) scripts[s] = scripts.done;
 
 class FakeClient {
+  private cancels = new Map<string, () => void>();
   private disconnect = new Set<(error: string, ids: string[]) => void>();
   private workspace: WorkspaceStatus =
-    scenario === 'no-pr-setup'
+    ['no-pr-setup', 'onboard', 'pick-empty', 'pick-blocked'].includes(scenario)
       ? {
           configured: false,
           gitAvailable: true,
           roots: [
-            { path: '~/Projects', state: 'ok', repoCount: 4 },
+            { path: '~/Documents/Projects', state: 'ok', repoCount: 14, hasPr: scenario === 'onboard', repos: ['api', 'design-tokens', 'mobile', 'mynah', 'web'] },
+            { path: '~/code', state: 'ok', repoCount: 3, repos: ['dotfiles', 'scratch', 'tools'] },
             { path: '~/Developer', state: 'empty', repoCount: 0 },
           ],
           overrides: [],
-          totalRepos: 4,
+          totalRepos: 17,
+          canOpenPrivacySettings: true,
         }
+      : scenario === 'onboard-none'
+        ? { configured: false, gitAvailable: true, roots: [{ path: '~/Projects', state: 'missing', repoCount: 0 }], overrides: [], totalRepos: 0 }
+      : scenario === 'settings-problem'
+        ? {
+            configured: true,
+            gitAvailable: true,
+            roots: [
+              { path: '~/Documents/Projects', state: 'blocked', repoCount: 0 },
+              { path: '~/old-code', state: 'missing', repoCount: 0 },
+              { path: '~/code', state: 'ok', repoCount: 3 },
+            ],
+            overrides: [
+              { repo: 'acme/legacy', path: '~/Archive/legacy', state: 'ok' },
+              { repo: 'acme/tools', path: '~/tools', state: 'mismatch', detail: 'Origin is acme/tooling' },
+            ],
+            totalRepos: 4,
+            canOpenPrivacySettings: true,
+            housekeeping: { retentionDays: 7, maxWorktrees: 20 },
+            worktreeRoot: '~/.quack/worktrees',
+          }
       : scenario === 'no-pr-blocked'
         ? {
             configured: true,
@@ -200,21 +229,26 @@ class FakeClient {
             overrides: [],
             totalRepos: 0,
           }
-        : scenario === 'pr-no-clone'
+        : scenario === 'pr-no-clone' || scenario === 'clone-failed'
           ? {
               configured: true,
               gitAvailable: true,
-              roots: [{ path: '~/Projects', state: 'ok', repoCount: 2 }],
+              roots: [
+                { path: '~/Documents/Projects', state: 'ok', repoCount: 2 },
+                { path: '~/code', state: 'ok', repoCount: 3 },
+              ],
               overrides: [],
-              totalRepos: 2,
+              totalRepos: 5,
               prMatch: { repo: 'projetoparcas/mynah', found: false },
             }
           : {
               configured: true,
               gitAvailable: true,
               roots: [{ path: '~/Projects', state: 'ok', repoCount: 6 }],
-              overrides: [],
+              overrides: [{ repo: 'acme/legacy', path: '~/Archive/legacy', state: 'ok' }],
               totalRepos: 6,
+              housekeeping: { retentionDays: 7, maxWorktrees: 20 },
+              worktreeRoot: '~/.quack/worktrees',
               prMatch: { repo: 'projetoparcas/mynah', found: true, path: '~/Projects/mynah' },
             };
 
@@ -230,13 +264,51 @@ class FakeClient {
           requestId: message.requestId,
           version: scenario === 'outdated' ? '0.1.0' : QUACK_VERSION,
           protocol: PROTOCOL_VERSION,
-          capabilities: { workspace: true },
+          capabilities: { workspace: true, pickFolder: true, clone: true },
           agents: list,
           pending,
         });
       setTimeout(() => reply([], ['cursor', 'claude-code']), 10);
       // "loading" stays on the companion's first, partial answer.
       if (scenario !== 'loading') setTimeout(() => reply(agents, []), 20);
+    } else if (message.type === 'pick_folder') {
+      const timer = setTimeout(
+        () =>
+          listener?.({
+            type: 'folder_picked',
+            requestId: message.requestId,
+            path: '/Users/me/work',
+            readable: scenario !== 'pick-blocked',
+            ...(scenario !== 'pick-blocked' && {
+              probe: { path: '~/work', kind: 'folder', state: scenario === 'pick-empty' ? 'empty' : 'ok', repoCount: scenario === 'pick-empty' ? 0 : 3, repos: ['a', 'b', 'c'] },
+            }),
+          }),
+        params.get('pickDelay') ? Number(params.get('pickDelay')) : 400,
+      );
+      this.cancels.set(message.requestId, () => clearTimeout(timer));
+    } else if (message.type === 'clone_repo') {
+      const steps = [10, 35, 62, 88, 100];
+      const timers = steps.map((percent, i) =>
+        setTimeout(() => listener?.({ type: 'clone_progress', requestId: message.requestId, phase: 'Receiving objects', percent }), 300 * (i + 1)),
+      );
+      timers.push(
+        setTimeout(() => {
+          if (scenario === 'clone-failed') {
+            listener?.({
+              type: 'cloned',
+              requestId: message.requestId,
+              error: 'GitHub says this account can’t see the repo. If it’s private, sign in to git with an account that has access, then try again.',
+              command: `git clone git@github.com:${message.pr.owner}/${message.pr.repo}.git ${message.into}/${message.pr.repo}`,
+            });
+            return;
+          }
+          this.workspace = { ...this.workspace, prMatch: { repo: 'projetoparcas/mynah', found: true, path: `${message.into}/${message.pr.repo}` } };
+          listener?.({ type: 'cloned', requestId: message.requestId, path: `${message.into}/${message.pr.repo}` });
+        }, 300 * (steps.length + 1)),
+      );
+      this.cancels.set(message.requestId, () => timers.forEach(clearTimeout));
+    } else if (message.type === 'open_privacy_settings') {
+      listener?.({ type: 'action_result', requestId: message.requestId, ok: true });
     } else if (message.type === 'workspace_check') {
       setTimeout(() => listener?.({ type: 'workspace', requestId: message.requestId, workspace: this.workspace }), 25);
     } else if (message.type === 'workspace_save') {
@@ -249,12 +321,16 @@ class FakeClient {
           ...(message.pr && { prMatch: { repo: `${message.pr.owner}/${message.pr.repo}`.toLowerCase(), found: true, path: `${message.scanRoots[0]}/${message.pr.repo}` } }),
         };
       } else if (message.addPath) {
-        const added = message.addPath.trim();
+        const added = message.addPath.trim().replace('/Users/me', '~');
+        const known = this.workspace.roots.find((r) => r.path === added);
+        const base = this.workspace.configured ? this.workspace.roots : [];
+        const root = known ?? { path: added, state: 'ok' as const, repoCount: 3, repos: ['a', 'b', 'c'] };
+        const roots = [...base.filter((r) => r.path !== added), root];
         this.workspace = {
           ...this.workspace,
           configured: true,
-          roots: [...this.workspace.roots, { path: added, state: 'ok', repoCount: 3 }],
-          totalRepos: this.workspace.totalRepos + 3,
+          roots,
+          totalRepos: roots.reduce((n, r) => n + r.repoCount, 0),
           ...(message.pr && { prMatch: { repo: `${message.pr.owner}/${message.pr.repo}`.toLowerCase(), found: true, path: added } }),
         };
       }
@@ -270,6 +346,7 @@ class FakeClient {
         }, step.at);
       }
     } else if (message.type === 'cancel') {
+      this.cancels.get(message.requestId)?.();
       listener?.({ type: 'event', requestId: message.requestId, event: { type: 'error', code: 'cancelled', message: 'Stopped.' } });
     }
   }
@@ -290,11 +367,11 @@ seedStorage({
 });
 
 const selection = { path: 'mobile/plugins/withReleaseOptimizations.js', startLine: 15, endLine: 30, side: 'new' as const };
-const noSelection = ['empty', 'empty-ci', 'explain-ci', 'loading', 'pr-no-clone'].includes(scenario);
+const noSelection = ['empty', 'empty-ci', 'explain-ci', 'loading', 'pr-no-clone', 'clone-failed', 'onboard'].includes(scenario);
 const page: PanelPage = {
   tabId: 1,
   pr:
-    scenario === 'no-pr' || scenario === 'no-pr-offline' || scenario === 'no-pr-setup' || scenario === 'no-pr-blocked'
+    ['no-pr', 'no-pr-offline', 'no-pr-setup', 'no-pr-blocked', 'onboard-none', 'settings-problem', 'pick-empty', 'pick-blocked'].includes(scenario)
       ? null
       : {
           owner: 'ProjetoParcas',
@@ -352,6 +429,18 @@ async function type(text: string, send: boolean) {
     await wait(50);
     click('Claude Code');
     await type('And are the tests covering it?', true);
+  }
+  if (scenario === 'settings' || scenario === 'settings-problem') {
+    await wait(100);
+    document.querySelector<HTMLButtonElement>('[aria-label="Settings"]')?.click();
+  }
+  if (scenario === 'pick-empty' || scenario === 'pick-blocked') {
+    await wait(100);
+    click('Choose another folder');
+  }
+  if (scenario === 'clone-failed') {
+    await wait(800);
+    click('Clone it for me');
   }
   if (scenario === 'agent-menu') document.querySelector<HTMLButtonElement>('[aria-label="Agent"]')?.click();
   if (scenario === 'model-menu') document.querySelector<HTMLButtonElement>('[aria-label="Model"]')?.click();

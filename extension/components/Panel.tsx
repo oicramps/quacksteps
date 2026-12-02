@@ -7,10 +7,10 @@ import type {
   CodeSelection,
   CompanionMessage,
   ErrorCode,
+  FolderPickedResponse,
   FixStep,
   HistoryTurn,
   ProgressStep,
-  WorkspaceSaveRequest,
   WorkspaceStatus,
 } from '@quacksteps/shared';
 import { INSTALL_COMMAND, PROTOCOL_VERSION, QUACK_VERSION, ciCommentText, isOlderVersion, parseCiReport } from '@quacksteps/shared';
@@ -22,7 +22,8 @@ import { AgentPicker, ModelPicker, StatusDot, agentLabel, agentNeedsUpdate, agen
 import { AnswerBody } from './CiReport';
 import { DuckError, DuckSuccess, QuackstepsLogo, StatusIcon } from './brand';
 import { CommandBlock, FixSteps } from './FixSteps';
-import { ArrowUp, ChevronRight, Circle, Close, CollapsePanel, FileIcon, Plus, Retry, Search, StopSquare, Terminal, Warning } from './icons';
+import { ArrowUp, ChevronRight, Circle, Close, CollapsePanel, FileIcon, Gear, Plus, Retry, Search, StopSquare, Terminal, Warning } from './icons';
+import { type CloneState, ClonedIntro, type FolderActions, Onboarding, type PickHandler, RepoMissing, type SavePatch, SettingsView } from './Setup';
 import type { RepoLink } from './Markdown';
 import { type Phase, ROTATE_MS, messagesFor, nextMessage, pickPhase } from './thinking';
 
@@ -86,7 +87,7 @@ function threadsReducer(state: Record<string, Thread>, action: Action): Record<s
 
 type Connection =
   | { state: 'checking' }
-  | { state: 'connected'; version: string; protocol: number; workspaceSupported?: boolean }
+  | { state: 'connected'; version: string; protocol: number; workspaceSupported?: boolean; pickFolderSupported?: boolean; cloneSupported?: boolean }
   | { state: 'disconnected'; error: string };
 
 const EXPLAIN_CI = 'Explain failing CI';
@@ -109,6 +110,8 @@ interface RecentPr {
 
 const PREFS_KEY = 'quack.prefs';
 const RECENT_KEY = 'quack.recent';
+/** Set once first-time setup is finished, or skipped because a config already existed. */
+const ONBOARDED_KEY = 'quack.onboarded';
 const MAX_RECENT = 5;
 const REVIEW_REQUESTS_URL = 'https://github.com/pulls/review-requested';
 const SHORTCUT = /Mac/.test(navigator.platform) ? '⌘⇧K' : 'Ctrl+Shift+K';
@@ -129,6 +132,20 @@ function useNow(active: boolean): number {
     return () => clearInterval(id);
   }, [active]);
   return now;
+}
+
+/** True once `value` has stayed true for `ms`. */
+function useDelayed(value: boolean, ms: number): boolean {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    if (!value) {
+      setLate(false);
+      return;
+    }
+    const id = setTimeout(() => setLate(true), ms);
+    return () => clearTimeout(id);
+  }, [value, ms]);
+  return value && late;
 }
 
 function duration(ms: number): string {
@@ -190,6 +207,14 @@ export function Panel({ page, client }: { page: PanelPage; client: CompanionClie
   const [workspace, setWorkspace] = useState<WorkspaceStatus | null>(null);
   const [workspaceBusy, setWorkspaceBusy] = useState(false);
   const [workspaceFeedback, setWorkspaceFeedback] = useState<{ error?: string; notice?: string } | null>(null);
+  /** Null until storage answers. */
+  const [onboarded, setOnboarded] = useState<boolean | null>(null);
+  const [onboarding, setOnboarding] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  /** The open folder dialog's request, so Cancel can close it. */
+  const [picking, setPicking] = useState<string | null>(null);
+  const [clone, setClone] = useState<CloneState | null>(null);
+  const cancelledClones = useRef(new Set<string>());
   /** The comment just copied for GitHub, offered again from the toast. */
   const [toast, setToast] = useState<{ selection: CodeSelection | null; seq: number } | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -212,7 +237,13 @@ export function Panel({ page, client }: { page: PanelPage; client: CompanionClie
       if (chosen) setPrefs({ agent: chosen, models: saved?.models ?? {}, recentModels: saved?.recentModels });
     });
     browser.storage.local.get(RECENT_KEY).then((r) => setRecent((r[RECENT_KEY] as RecentPr[] | undefined) ?? []));
+    browser.storage.local.get(ONBOARDED_KEY).then((r) => setOnboarded(Boolean(r[ONBOARDED_KEY])));
   }, []);
+
+  const markOnboarded = () => {
+    setOnboarded(true);
+    browser.storage.local.set({ [ONBOARDED_KEY]: true });
+  };
 
   function recordQuestion(about: NonNullable<PanelPage['pr']>) {
     setRecent((list) => {
@@ -249,6 +280,8 @@ export function Panel({ page, client }: { page: PanelPage; client: CompanionClie
         version: msg.version,
         protocol: msg.protocol ?? 0,
         workspaceSupported: Boolean(msg.capabilities?.workspace),
+        pickFolderSupported: Boolean(msg.capabilities?.pickFolder),
+        cloneSupported: Boolean(msg.capabilities?.clone),
       });
       setPendingAgents(pending);
       // While a re-check is running, keep showing the previous result for agents not checked yet.
@@ -267,6 +300,8 @@ export function Panel({ page, client }: { page: PanelPage; client: CompanionClie
       setConnection({ state: 'disconnected', error });
       setWorkspace(null);
       setWorkspaceBusy(false);
+      setPicking(null);
+      setClone((c) => (c?.status === 'running' ? { key: c.key, status: 'failed', into: c.into, error: 'The companion stopped while cloning.' } : c));
       setRunning((r) => (r && requestIds.includes(r.requestId) ? null : r));
       for (const k of Object.keys(threadsRef.current)) {
         for (const t of threadsRef.current[k].turns) {
@@ -307,7 +342,7 @@ export function Panel({ page, client }: { page: PanelPage; client: CompanionClie
   }, [client, connection.state, connection.state === 'connected' ? connection.workspaceSupported : false, pr?.owner, pr?.repo]);
 
   const saveWorkspace = useCallback(
-    (patch: Omit<WorkspaceSaveRequest, 'type' | 'requestId' | 'pr'>) => {
+    (patch: SavePatch) => {
       if (connection.state !== 'connected' || !connection.workspaceSupported) return;
       const requestId = newRequestId();
       setWorkspaceBusy(true);
@@ -332,6 +367,106 @@ export function Panel({ page, client }: { page: PanelPage; client: CompanionClie
     },
     [client, connection.state, connection.state === 'connected' ? connection.workspaceSupported : false, pr?.owner, pr?.repo],
   );
+
+  const pickFolderSupported = connection.state === 'connected' && Boolean(connection.pickFolderSupported);
+  const cloneSupported = connection.state === 'connected' && Boolean(connection.cloneSupported);
+
+  /** Saves what was picked unless the caller handles it: the companion re-tests it and reports a block itself. */
+  const savePicked: PickHandler = useCallback(
+    (r) => {
+      if (r.path) saveWorkspace({ addPath: r.path });
+    },
+    [saveWorkspace],
+  );
+
+  const pickFolder = useCallback(
+    (onPicked: PickHandler = savePicked) => {
+      if (!pickFolderSupported) return;
+      const requestId = newRequestId();
+      setPicking(requestId);
+      setWorkspaceFeedback(null);
+      client.send(
+        {
+          type: 'pick_folder',
+          requestId,
+          ...(pr && { pr: { owner: pr.owner, repo: pr.repo } }),
+        },
+        (msg) => {
+          if (msg.type === 'folder_picked') {
+            setPicking((p) => (p === requestId ? null : p));
+            if (msg.error) setWorkspaceFeedback({ error: msg.error });
+            if (msg.path) onPicked(msg as FolderPickedResponse);
+          } else if (msg.type === 'event' && msg.event.type === 'error') {
+            setPicking((p) => (p === requestId ? null : p));
+            setWorkspaceFeedback({ error: msg.event.message });
+          }
+        },
+      );
+    },
+    [client, pickFolderSupported, savePicked, pr?.owner, pr?.repo],
+  );
+
+  const cancelPick = useCallback(() => {
+    if (!picking) return;
+    client.send({ type: 'cancel', requestId: picking });
+    setPicking(null);
+  }, [client, picking]);
+
+  const openPrivacy = useCallback(() => {
+    client.send({ type: 'open_privacy_settings', requestId: newRequestId() }, (msg) => {
+      if (msg.type === 'action_result' && !msg.ok && msg.error) setWorkspaceFeedback({ error: msg.error });
+    });
+  }, [client]);
+
+  function startClone(into: string) {
+    if (!pr || !cloneSupported) return;
+    const requestId = newRequestId();
+    const cloneKey = key;
+    const dest = `${into.replace(/\/+$/, '')}/${pr.repo}`;
+    setClone({ key: cloneKey, status: 'running', requestId, into, dest, phase: 'Starting' });
+    client.send({ type: 'clone_repo', requestId, pr: { owner: pr.owner, repo: pr.repo }, into }, (msg) => {
+      if (msg.type === 'clone_progress') {
+        setClone((c) => (c?.status === 'running' && c.requestId === requestId ? { ...c, phase: msg.phase, percent: msg.percent } : c));
+      } else if (msg.type === 'cloned' || (msg.type === 'event' && msg.event.type === 'error')) {
+        if (cancelledClones.current.delete(requestId)) return;
+        if (msg.type === 'cloned' && msg.path) {
+          setClone({ key: cloneKey, status: 'done', path: msg.path });
+          checkWorkspace();
+        } else {
+          const error = msg.type === 'cloned' ? msg.error ?? 'git clone failed.' : msg.type === 'event' && msg.event.type === 'error' ? msg.event.message : '';
+          setClone({ key: cloneKey, status: 'failed', into, error, command: msg.type === 'cloned' ? msg.command : undefined });
+          setQueued(false);
+        }
+      }
+    });
+  }
+
+  function cancelClone() {
+    if (clone?.status !== 'running') return;
+    cancelledClones.current.add(clone.requestId);
+    client.send({ type: 'cancel', requestId: clone.requestId });
+    setClone(null);
+    setQueued(false);
+  }
+
+  const folders: FolderActions = {
+    workspace,
+    busy: workspaceBusy,
+    feedback: workspaceFeedback,
+    picking: picking !== null,
+    pick: pickFolderSupported ? pickFolder : undefined,
+    cancelPick,
+    save: saveWorkspace,
+    test: checkWorkspace,
+    openPrivacy: workspace?.canOpenPrivacySettings ? openPrivacy : undefined,
+  };
+
+  // First run: no config on disk and setup never finished. An existing config counts as set up.
+  useEffect(() => {
+    if (onboarded !== false || !workspace || onboarding) return;
+    if (workspace.configured) markOnboarded();
+    else setOnboarding(true);
+  }, [onboarded, workspace, onboarding]);
 
   useEffect(() => {
     if (connection.state !== 'connected' || !connection.workspaceSupported) return;
@@ -490,16 +625,25 @@ export function Panel({ page, client }: { page: PanelPage; client: CompanionClie
     );
   }
 
+  const cloning = clone?.status === 'running' && clone.key === key;
+  const prRepo = pr ? `${pr.owner}/${pr.repo}`.toLowerCase() : '';
+  const matchForPr = workspace?.prMatch?.repo === prRepo ? workspace.prMatch : undefined;
+  // A quick check stays invisible; a slow one (the deep search) shows "Looking for…".
+  const slowSearch = useDelayed(Boolean(pr) && workspaceBusy && !matchForPr?.found, 600);
+  const cloneHere = clone?.key === key ? clone : null;
+  const repoMissing = Boolean(cloneHere && cloneHere.status !== 'done') || slowSearch || matchForPr?.found === false;
+  const justCloned = cloneHere?.status === 'done' && matchForPr?.found ? (matchForPr.path ?? cloneHere.path) : null;
+
   function submit() {
-    if (loading) setQueued(!!question.trim());
+    if (loading || cloning) setQueued(!!question.trim());
     else ask();
   }
 
   useEffect(() => {
-    if (!queued || loading) return;
+    if (!queued || loading || cloning) return;
     setQueued(false);
     ask();
-  }, [queued, loading]);
+  }, [queued, loading, cloning]);
 
   function stop() {
     if (!running) return;
@@ -591,6 +735,50 @@ export function Panel({ page, client }: { page: PanelPage; client: CompanionClie
     </>
   );
 
+  const gear = { on: settingsOpen, onClick: () => setSettingsOpen((o) => !o) };
+
+  if (onboarding && !offline) {
+    return (
+      <div className="quack panel">
+        <PanelHeader pr={pr ?? undefined} pickers={null} status={{ tone: 'idle', text: '' }} running={false} setup />
+        {page.notice && <Banner>{page.notice}</Banner>}
+        <Onboarding
+          folders={folders}
+          pr={pr ? { owner: pr.owner, repo: pr.repo } : undefined}
+          agents={agents}
+          pending={pendingAgents}
+          selectedAgent={agent}
+          onSelectAgent={(id) => savePrefs({ ...prefs, agent: id })}
+          onRecheck={checkStatus}
+          onFinish={() => {
+            const ready = agents.find((a) => a.id === agent && a.state === 'ready') ?? agents.find((a) => a.state === 'ready');
+            if (ready && ready.id !== agent) savePrefs({ ...prefs, agent: ready.id });
+            markOnboarded();
+            setOnboarding(false);
+          }}
+        />
+      </div>
+    );
+  }
+
+  if (settingsOpen && !offline) {
+    return (
+      <div className="quack panel">
+        <PanelHeader pr={pr ?? undefined} sha={knownSha} pickers={pickers} status={{ tone: 'idle', text: '' }} running={!!running} gear={gear} />
+        <SettingsView
+          folders={folders}
+          agents={agents}
+          agent={agent}
+          model={model}
+          companionVersion={connection.state === 'connected' ? connection.version : undefined}
+          onSelectAgent={selectAgent}
+          onSelectModel={selectModel}
+          onClose={() => setSettingsOpen(false)}
+        />
+      </div>
+    );
+  }
+
   if (!pr) {
     const status: { tone: Tone; text: string } = offline
       ? { tone: 'warn', text: 'Companion offline' }
@@ -608,18 +796,15 @@ export function Panel({ page, client }: { page: PanelPage; client: CompanionClie
           : { kind: 'error', text: agentProblemSentence(agentStatus) };
     return (
       <div className="quack panel">
-        <PanelHeader pickers={pickers} status={status} running={false} />
+        <PanelHeader pickers={pickers} status={status} running={false} gear={offline ? undefined : gear} />
         {page.notice && <Banner>{page.notice}</Banner>}
         <NoPullRequest
-        recent={recent}
-        readiness={readiness}
-        install={connection.state === 'disconnected' ? { error: connection.error, onRetry: checkStatus } : null}
-        workspace={workspace}
-        workspaceBusy={workspaceBusy}
-        workspaceFeedback={workspaceFeedback}
-        onTestWorkspace={checkWorkspace}
-        onSaveWorkspace={saveWorkspace}
-      />
+          recent={recent}
+          readiness={readiness}
+          install={connection.state === 'disconnected' ? { error: connection.error, onRetry: checkStatus } : null}
+          folderProblem={workspace?.configured && workspaceNeedsSetup(workspace) ? folderProblem(workspace) : null}
+          onOpenSettings={() => setSettingsOpen(true)}
+        />
       </div>
     );
   }
@@ -644,7 +829,9 @@ export function Panel({ page, client }: { page: PanelPage; client: CompanionClie
   const empty = !thread?.turns.length;
   const hint = agentMenuOpen
     ? 'Switching keeps the thread. Different duck, same pond.'
-    : queued
+    : cloning
+      ? 'Sends once the clone finishes'
+      : queued
       ? `Sends once ${agentLabel(agent)} is ready`
       : loading
         ? 'Type now. It sends once the duck is up.'
@@ -658,7 +845,7 @@ export function Panel({ page, client }: { page: PanelPage; client: CompanionClie
 
   return (
     <div className="quack panel">
-      <PanelHeader pr={pr} sha={knownSha} pickers={pickers} status={status} running={!!running} />
+      <PanelHeader pr={pr} sha={knownSha} pickers={pickers} status={status} running={!!running} gear={offline ? undefined : gear} />
 
       {page.notice && <Banner>{page.notice}</Banner>}
       {incompatible && connection.state === 'connected' && (
@@ -686,18 +873,27 @@ export function Panel({ page, client }: { page: PanelPage; client: CompanionClie
         ) : (
           <>
             {empty && loading && <Readiness connection={connection} agent={agent} pending={pendingAgents} />}
-            {empty && !loading && workspace?.prMatch && !workspace.prMatch.found && (
-              <WorkspaceCard
-                workspace={workspace}
+            {empty && !loading && repoMissing && (
+              <RepoMissing
                 pr={pr}
-                busy={workspaceBusy}
-                feedback={workspaceFeedback}
-                onTest={checkWorkspace}
-                onSave={saveWorkspace}
+                folders={folders}
+                searching={slowSearch}
+                clone={clone?.key === key && clone.status !== 'done' ? clone : null}
+                canClone={cloneSupported}
+                onClone={startClone}
+                onCancelClone={cancelClone}
+              />
+            )}
+            {empty && !loading && !repoMissing && justCloned && (
+              <ClonedIntro
+                name={`${pr.owner}/${pr.repo}`}
+                path={justCloned}
+                canAsk={agentStatus?.state === 'ready' && !running}
+                onAsk={(q) => ask(q)}
               />
             )}
             {empty && !loading && chips.length > 0 && <SelectionIntro chips={chips} sha={knownSha} />}
-            {empty && !loading && !chips.length && (
+            {empty && !loading && !chips.length && !repoMissing && !justCloned && (
               <EmptyAsk
                 failing={checks?.available ? checks.failing : []}
                 canCheck={agentStatus?.state === 'ready' && !running}
@@ -812,12 +1008,18 @@ function PanelHeader({
   pickers,
   status,
   running,
+  gear,
+  setup,
 }: {
   pr?: NonNullable<PanelPage['pr']>;
   sha?: string;
   pickers: ReactNode;
   status: { tone: Tone; text: string };
   running: boolean;
+  /** The Settings toggle. Absent while offline. */
+  gear?: { on: boolean; onClick: () => void };
+  /** First-time setup: no pickers, no gear. */
+  setup?: boolean;
 }) {
   return (
     <header className="header">
@@ -838,9 +1040,21 @@ function PanelHeader({
             )}
           </>
         )}
+        {gear && !setup && (
+          <button
+            type="button"
+            className={`ghost icon-only gear ${gear.on ? 'on' : ''}`}
+            aria-label={gear.on ? 'Close settings' : 'Settings'}
+            aria-pressed={gear.on}
+            title="Settings"
+            onClick={gear.onClick}
+          >
+            <Gear size={16} />
+          </button>
+        )}
         <button
           type="button"
-          className="ghost icon-only collapse"
+          className={`ghost icon-only collapse ${gear && !setup ? 'after-gear' : ''}`}
           aria-label="Collapse panel"
           title={running ? 'Collapse panel (stops the current answer)' : `Collapse panel · reopen with ${SHORTCUT}`}
           onClick={() => window.close()}
@@ -848,12 +1062,16 @@ function PanelHeader({
           <CollapsePanel size={16} />
         </button>
       </div>
-      <div className="picker-row">
-        {pickers}
-        <span className={`status ${status.tone}`} title={status.text}>
-          <StatusDot tone={status.tone === 'busy' ? 'ok' : status.tone} /> <span className="status-text">{status.text}</span>
-        </span>
-      </div>
+      {!setup && (
+        <div className="picker-row">
+          {pickers}
+          {status.text && (
+            <span className={`status ${status.tone}`} title={status.text}>
+              <StatusDot tone={status.tone === 'busy' ? 'ok' : status.tone} /> <span className="status-text">{status.text}</span>
+            </span>
+          )}
+        </div>
+      )}
     </header>
   );
 }
@@ -902,21 +1120,16 @@ function NoPullRequest({
   recent,
   readiness,
   install,
-  workspace,
-  workspaceBusy,
-  workspaceFeedback,
-  onTestWorkspace,
-  onSaveWorkspace,
+  folderProblem,
+  onOpenSettings,
 }: {
   recent: RecentPr[];
   readiness: { kind: 'success' | 'error' | 'loading'; text: string };
   /** Present when the companion is unreachable, including before any PR is open. */
   install: { error: string; onRetry: () => void } | null;
-  workspace: WorkspaceStatus | null;
-  workspaceBusy: boolean;
-  workspaceFeedback: { error?: string; notice?: string } | null;
-  onTestWorkspace: () => void;
-  onSaveWorkspace: (patch: Omit<WorkspaceSaveRequest, 'type' | 'requestId' | 'pr'>) => void;
+  /** One sentence when a code folder needs attention. */
+  folderProblem: string | null;
+  onOpenSettings: () => void;
 }) {
   return (
     <div className="body start">
@@ -937,14 +1150,12 @@ function NoPullRequest({
           detail="Quacksteps needs its local companion before it can read a pull request. Once installed, your browser starts it on its own."
         />
       )}
-      {!install && workspace && (
-        <WorkspaceCard
-          workspace={workspace}
-          busy={workspaceBusy}
-          feedback={workspaceFeedback}
-          onTest={onTestWorkspace}
-          onSave={onSaveWorkspace}
-        />
+      {!install && folderProblem && (
+        <button type="button" className="attention" onClick={onOpenSettings}>
+          <Warning size={16} />
+          <span>{folderProblem}</span>
+          <ChevronRight size={14} />
+        </button>
       )}
       {recent.length > 0 && (
         <section className="list-section" aria-labelledby="recent-h">
@@ -986,218 +1197,13 @@ function workspaceNeedsSetup(w: WorkspaceStatus): boolean {
   return !w.configured || !w.gitAvailable || blocked || badOverride || w.totalRepos === 0;
 }
 
-function rootStateLabel(state: WorkspaceStatus['roots'][number]['state'], count: number): string {
-  switch (state) {
-    case 'ok':
-      return plural(count, 'repo');
-    case 'blocked':
-      return 'Permission blocked';
-    case 'missing':
-      return 'Not found';
-    case 'empty':
-      return '0 repos';
+function folderProblem(w: WorkspaceStatus): string {
+  if (!w.gitAvailable) return 'The companion can’t run git. Open Settings to fix it.';
+  if (w.roots.some((r) => r.state === 'blocked') || w.overrides.some((o) => o.state === 'blocked')) {
+    return 'A code folder is blocked by permissions. Open Settings to fix it.';
   }
-}
-
-function WorkspaceCard({
-  workspace,
-  pr,
-  busy,
-  feedback,
-  onTest,
-  onSave,
-}: {
-  workspace: WorkspaceStatus;
-  pr?: { owner: string; repo: string };
-  busy: boolean;
-  feedback: { error?: string; notice?: string } | null;
-  onTest: () => void;
-  onSave: (patch: Omit<WorkspaceSaveRequest, 'type' | 'requestId' | 'pr'>) => void;
-}) {
-  const [pathInput, setPathInput] = useState('');
-  const [editing, setEditing] = useState(false);
-
-  const blocked = [...workspace.roots.filter((r) => r.state === 'blocked').map((r) => r.path), ...workspace.overrides.filter((o) => o.state === 'blocked').map((o) => o.path)];
-  const detectedRoots = workspace.roots.filter((r) => r.state === 'ok');
-  const needsSetup = Boolean(pr && workspace.prMatch && !workspace.prMatch.found) || workspaceNeedsSetup(workspace);
-  const hasProblem = Boolean(pr && workspace.prMatch && !workspace.prMatch.found) || !workspace.gitAvailable || blocked.length > 0 || workspace.overrides.some((o) => o.state !== 'ok') || workspace.totalRepos === 0;
-  const showBody = needsSetup || editing;
-
-  const submitPath = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!pathInput.trim() || busy) return;
-    onSave({ addPath: pathInput.trim() });
-    setPathInput('');
-  };
-
-  if (!showBody) {
-    const activeSummary =
-      detectedRoots.length > 0
-        ? detectedRoots
-            .slice(0, 2)
-            .map((r) => r.path)
-            .join(', ') + (detectedRoots.length > 2 ? ` +${detectedRoots.length - 2}` : '')
-        : `${plural(workspace.overrides.filter((o) => o.state === 'ok').length, 'linked repo')}`;
-    return (
-      <section className="workspace-card ok" aria-label="Code folders">
-        <div className="workspace-summary">
-          <StatusIcon kind={busy ? 'loading' : 'success'} size={14} />
-          <div className="workspace-summary-text">
-            <strong>{plural(workspace.totalRepos, 'repo')} ready</strong>
-            <span className="muted small">{activeSummary}</span>
-          </div>
-          <div className="workspace-actions">
-            <button type="button" className="ghost" disabled={busy} onClick={onTest}>
-              Test
-            </button>
-            <button type="button" className="ghost" onClick={() => setEditing(true)}>
-              Edit
-            </button>
-          </div>
-        </div>
-        {feedback?.notice && <p className="muted small">{feedback.notice}</p>}
-      </section>
-    );
-  }
-
-  const prKeyName = pr ? `${pr.owner}/${pr.repo}` : null;
-  const visibleRoots = workspace.configured
-    ? workspace.roots
-    : workspace.roots.filter((r) => r.state === 'ok' || r.state === 'blocked');
-
-  const title = prKeyName
-    ? `Locate ${prKeyName}`
-    : !workspace.configured
-      ? 'Set up your code folder'
-      : needsSetup
-        ? 'Code folder check failed'
-        : 'Code folders';
-
-  const subtitle = prKeyName
-    ? workspace.prMatch?.detail ?? `No local clone of ${prKeyName} was found in your configured folders.`
-    : !workspace.configured
-      ? detectedRoots.length > 0 && blocked.length === 0
-        ? `Quacksteps found ${plural(workspace.totalRepos, 'git repo')} in your default folders. Save them or add where your work repos live.`
-        : 'Tell Quacksteps where your git clones live so it can inspect PRs locally.'
-      : !workspace.gitAvailable
-        ? 'The companion could not run git. Install git and test again.'
-        : blocked.length > 0
-          ? `Your browser does not have permission to read ${blocked.join(', ')}.`
-          : workspace.totalRepos === 0
-            ? 'No git repositories were found in your configured folders (checked 2 levels deep).'
-            : `${plural(workspace.totalRepos, 'git repo')} accessible.`;
-
-  return (
-    <section className={hasProblem ? 'setup-card workspace-card' : 'workspace-card'} aria-label={title}>
-      <div className="setup-head">
-        <span className="setup-icon">
-          <StatusIcon kind={busy ? 'loading' : hasProblem ? 'error' : 'success'} size={16} />
-        </span>
-        <div className="workspace-head-text">
-          <h3>{title}</h3>
-          <p className="muted">{subtitle}</p>
-        </div>
-        {!needsSetup && (
-          <button type="button" className="ghost icon-only" aria-label="Close folder editor" onClick={() => setEditing(false)}>
-            <Close size={12} />
-          </button>
-        )}
-      </div>
-
-      {blocked.length > 0 && (
-        <p className="small">
-          Allow your browser in <strong>System Settings → Privacy &amp; Security → Files and Folders</strong>, restart the browser, then press{' '}
-          <strong>Test</strong> — or remove that folder below if your code is elsewhere.
-        </p>
-      )}
-
-      {(visibleRoots.length > 0 || workspace.overrides.length > 0) && (
-        <ul className="workspace-list" aria-label="Configured locations">
-          {visibleRoots.map((r) => (
-            <li key={r.path} className="workspace-row">
-              <code className="workspace-path" title={r.path}>
-                {r.path}
-              </code>
-              <span className={`workspace-badge ${r.state}`}>{rootStateLabel(r.state, r.repoCount)}</span>
-              {workspace.configured && (
-                <button
-                  type="button"
-                  className="ghost icon-only"
-                  aria-label={`Remove ${r.path}`}
-                  disabled={busy}
-                  onClick={() =>
-                    onSave({ scanRoots: workspace.roots.filter((item) => item.path !== r.path).map((item) => item.path) })
-                  }
-                >
-                  <Close size={12} />
-                </button>
-              )}
-            </li>
-          ))}
-          {workspace.overrides.map((o) => (
-            <li key={o.repo} className="workspace-row">
-              <span className="workspace-path">
-                <strong>{o.repo}</strong> → <code>{o.path}</code>
-              </span>
-              <span className={`workspace-badge ${o.state === 'ok' ? 'ok' : 'blocked'}`}>
-                {o.state === 'ok' ? 'Linked' : o.detail ?? o.state}
-              </span>
-              <button
-                type="button"
-                className="ghost icon-only"
-                aria-label={`Unlink ${o.repo}`}
-                disabled={busy}
-                onClick={() => onSave({ repoPaths: { [o.repo]: null } })}
-              >
-                <Close size={12} />
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      <form className="workspace-form" onSubmit={submitPath}>
-        <input
-          type="text"
-          value={pathInput}
-          onChange={(e) => setPathInput(e.target.value)}
-          placeholder={pr ? `~/work/${pr.repo} or ~/work` : '~/work or /path/to/repos'}
-          aria-label={pr ? `Path to ${pr.repo} or your code folder` : 'Code folder or repository path'}
-        />
-        <button type="submit" className="primary" disabled={busy || !pathInput.trim()}>
-          Save &amp; test
-        </button>
-      </form>
-
-      {feedback?.error && <p className="workspace-msg err">{feedback.error}</p>}
-      {feedback?.notice && <p className="workspace-msg ok">{feedback.notice}</p>}
-
-      <div className="row">
-        {!workspace.configured && detectedRoots.length > 0 && (
-          <button
-            type="button"
-            className="primary"
-            disabled={busy}
-            onClick={() => onSave({ scanRoots: detectedRoots.map((r) => r.path) })}
-          >
-            Save detected {plural(detectedRoots.length, 'folder')}
-          </button>
-        )}
-        <button type="button" className="secondary" disabled={busy} onClick={onTest}>
-          <Retry size={14} /> {busy ? 'Testing…' : 'Test again'}
-        </button>
-      </div>
-
-      {prKeyName && (
-        <div className="workspace-clone-hint">
-          <span className="muted small">Not cloned yet? Clone into a readable folder:</span>
-          <CommandBlock
-            command={`git clone git@github.com:${prKeyName}.git ${(detectedRoots[0]?.path ?? '~/Projects')}/${pr!.repo}`}
-          />
-        </div>
-      )}
-    </section>
-  );
+  if (w.totalRepos === 0) return 'No repos found in your code folders. Open Settings to add one.';
+  return 'A linked repo needs attention. Open Settings to fix it.';
 }
 
 function EmptyAsk({ failing, canCheck, onCheck }: { failing: CheckRun[]; canCheck: boolean; onCheck: () => void }) {

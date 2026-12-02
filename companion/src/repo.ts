@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { RepoOverrideCheck, RootCheck, WorkspacePrTarget, WorkspaceSaveRequest, WorkspaceStatus } from '@quacksteps/shared';
+import type { FolderProbe, RepoOverrideCheck, RootCheck, WorkspacePrTarget, WorkspaceSaveRequest, WorkspaceStatus } from '@quacksteps/shared';
 import { CONFIG_FILE, contractHome, expandHome } from './paths.ts';
 import { type Config, hasConfigFile, loadConfig, saveWorkspaceConfig, setRepoPath } from './config.ts';
 import { runGit } from './exec.ts';
@@ -42,49 +42,52 @@ function isDirectoryEntry(parent: string, entry: fs.Dirent): boolean {
   }
 }
 
-/** Collects git repository directories up to two levels beneath `roots`, noting any roots denied by OS permissions. */
-function candidateDirs(roots: string[]): { dirs: string[]; blockedRoots: string[] } {
+/** Folders the scan never descends into. */
+const SKIP_DIRS = new Set(['node_modules', 'Library', 'Pods', 'vendor']);
+/** Directory listings one deep scan may make, so a huge home folder can't stall the companion. */
+const DEEP_SCAN_BUDGET = 5000;
+
+/**
+ * Collects git repository directories up to `depth` levels beneath `roots`, noting any
+ * folders denied by OS permissions. It does not descend into a repository it found.
+ */
+function candidateDirs(roots: string[], depth = 2, budget = Infinity): { dirs: string[]; blockedRoots: string[] } {
   const dirs: string[] = [];
   const blocked: string[] = [];
+  let listings = 0;
   const noteBlocked = (p: string) => {
     if (!blocked.includes(p)) blocked.push(p);
     log('permission denied scanning', p);
   };
 
-  for (const root of roots) {
-    if (isGitDir(root)) {
-      dirs.push(root);
-      continue;
-    }
-    let level1: fs.Dirent[];
+  const walk = (dir: string, level: number) => {
+    if (level >= depth || listings >= budget) return;
+    let entries: fs.Dirent[];
     try {
-      level1 = fs.readdirSync(root, { withFileTypes: true });
+      listings++;
+      entries = fs.readdirSync(dir, { withFileTypes: true });
     } catch (err) {
-      if (isPermissionError(err)) noteBlocked(root);
-      continue;
+      if (isPermissionError(err)) noteBlocked(dir);
+      return;
     }
-    for (const e1 of level1) {
-      if (e1.name.startsWith('.') || e1.name === 'node_modules' || !isDirectoryEntry(root, e1)) continue;
-      const d1 = path.join(root, e1.name);
-      if (isGitDir(d1)) {
-        dirs.push(d1);
-        continue;
-      }
-      let level2: fs.Dirent[];
-      try {
-        level2 = fs.readdirSync(d1, { withFileTypes: true });
-      } catch (err) {
-        if (isPermissionError(err)) noteBlocked(d1);
-        continue;
-      }
-      for (const e2 of level2) {
-        if (e2.name.startsWith('.') || e2.name === 'node_modules' || !isDirectoryEntry(d1, e2)) continue;
-        const d2 = path.join(d1, e2.name);
-        if (isGitDir(d2)) dirs.push(d2);
-      }
+    for (const e of entries) {
+      if (e.name.startsWith('.') || SKIP_DIRS.has(e.name) || !isDirectoryEntry(dir, e)) continue;
+      const child = path.join(dir, e.name);
+      if (isGitDir(child)) dirs.push(child);
+      else walk(child, level + 1);
     }
+  };
+
+  for (const root of roots) {
+    if (isGitDir(root)) dirs.push(root);
+    else walk(root, 0);
   }
   return { dirs, blockedRoots: blocked };
+}
+
+/** A few repo folder names, for the panel to show what a folder holds. */
+function repoNames(dirs: string[], limit = 12): string[] {
+  return [...new Set(dirs.map((d) => path.basename(d)))].sort((a, b) => a.localeCompare(b)).slice(0, limit);
 }
 
 function inspectRoot(root: string): { check: RootCheck; dirs: string[] } {
@@ -104,9 +107,21 @@ function inspectRoot(root: string): { check: RootCheck; dirs: string[] } {
       path: display,
       state: scan.dirs.length > 0 ? 'ok' : 'empty',
       repoCount: scan.dirs.length,
+      ...(scan.dirs.length > 0 && { repos: repoNames(scan.dirs) }),
     },
     dirs: scan.dirs,
   };
+}
+
+/** What a folder the user just chose holds: a single clone, or a folder of clones. Saves nothing. */
+export async function probeFolder(abs: string): Promise<FolderProbe> {
+  const display = contractHome(abs);
+  if (isGitDir(abs)) {
+    const origin = await originOf(abs);
+    return { path: display, kind: 'clone', state: 'ok', repoCount: 1, repos: [path.basename(abs)], ...(origin && { origin }) };
+  }
+  const { check } = inspectRoot(abs);
+  return { path: display, kind: 'folder', state: check.state, repoCount: check.repoCount, ...(check.repos && { repos: check.repos }) };
 }
 
 export interface CloneSearchResult {
@@ -116,6 +131,8 @@ export interface CloneSearchResult {
 }
 
 const cache = new Map<string, string>();
+/** How deep the search for one PR's repo goes once the normal scan missed it. */
+const DEEP_SEARCH_DEPTH = 4;
 
 /** Finds the local clone for owner/repo and explains why discovery failed when none matches. */
 export async function findCloneWithDiagnostics(config: Config, owner: string, repo: string): Promise<CloneSearchResult> {
@@ -162,12 +179,28 @@ export async function findCloneWithDiagnostics(config: Config, owner: string, re
     if (!blockedRoots.includes(r)) blockedRoots.push(r);
   }
 
+  const checked = new Set<string>();
   for (const dir of scan.dirs) {
+    checked.add(dir);
+    const origin = await originOf(dir);
+    if (origin) cache.set(origin, dir);
+    if (origin === key) return { clone: dir, blockedRoots };
+  }
+
+  // Not in the usual two levels: look four deep before giving up (e.g. ~/code/client/team/repo).
+  const deep = candidateDirs(config.scanRoots, DEEP_SEARCH_DEPTH, DEEP_SCAN_BUDGET);
+  for (const dir of deep.dirs) {
+    if (checked.has(dir)) continue;
     const origin = await originOf(dir);
     if (origin) cache.set(origin, dir);
     if (origin === key) return { clone: dir, blockedRoots };
   }
   return { clone: null, blockedRoots, overrideIssue };
+}
+
+/** Records a clone the companion just made so the next lookup skips the scan. */
+export function rememberClone(ownerRepo: string, dir: string): void {
+  cache.set(ownerRepo.toLowerCase(), dir);
 }
 
 /** Finds the local clone for owner/repo: config override first, then a scan of scanRoots. */
@@ -242,6 +275,10 @@ export async function inspectWorkspace(opts: { pr?: WorkspacePrTarget; configFil
       ...(clone && { path: contractHome(clone) }),
       ...(detail && { detail }),
     };
+    if (clone) {
+      const owning = config.scanRoots.findIndex((r) => clone === r || clone.startsWith(r.endsWith(path.sep) ? r : r + path.sep));
+      if (owning >= 0) roots[owning] = { ...roots[owning], hasPr: true };
+    }
   }
 
   return {
@@ -250,20 +287,23 @@ export async function inspectWorkspace(opts: { pr?: WorkspacePrTarget; configFil
     roots,
     overrides,
     totalRepos: uniqueRepos.size,
+    canOpenPrivacySettings: process.platform === 'darwin',
+    housekeeping: { retentionDays: Number(config.retentionDays), maxWorktrees: Number(config.maxWorktrees) },
+    worktreeRoot: contractHome(config.worktreeRoot),
     ...(prMatch && { prMatch }),
   };
 }
 
 /** Updates workspace config (adding a root/clone, or replacing scanRoots/repoPaths) and re-tests it. */
 export async function saveWorkspace(
-  req: Pick<WorkspaceSaveRequest, 'scanRoots' | 'addPath' | 'repoPaths' | 'pr'>,
+  req: Pick<WorkspaceSaveRequest, 'scanRoots' | 'addPath' | 'repoPaths' | 'pr' | 'housekeeping'>,
   configFile = CONFIG_FILE,
 ): Promise<{ workspace: WorkspaceStatus; error?: string; notice?: string }> {
   cache.clear();
   let notice: string | undefined;
 
-  if (req.scanRoots !== undefined || req.repoPaths !== undefined) {
-    saveWorkspaceConfig({ scanRoots: req.scanRoots, repoPaths: req.repoPaths }, configFile);
+  if (req.scanRoots !== undefined || req.repoPaths !== undefined || req.housekeeping !== undefined) {
+    saveWorkspaceConfig({ scanRoots: req.scanRoots, repoPaths: req.repoPaths, housekeeping: req.housekeeping }, configFile);
   }
 
   if (req.addPath !== undefined) {
@@ -288,8 +328,8 @@ export async function saveWorkspace(
 
     const hadConfig = hasConfigFile(configFile);
     const current = loadConfig(configFile);
-    const defaultActiveRoots = () =>
-      hadConfig ? undefined : current.scanRoots.filter((r) => inspectRoot(r).check.state === 'ok');
+    // The first folder the user chooses replaces the built-in guesses instead of joining them.
+    const defaultActiveRoots = () => (hadConfig ? undefined : []);
 
     if (isGitDir(abs)) {
       const origin = await originOf(abs);

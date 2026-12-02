@@ -14,6 +14,8 @@ export interface Config {
 }
 
 export const DEFAULT_SCAN_ROOTS = [
+  '~/Documents/Projects',
+  '~/Documents/GitHub',
   '~/Documents/Dev/Projects',
   '~/Projects',
   '~/Developer',
@@ -98,12 +100,18 @@ export function setRepoPath(ownerRepo: string, cloneDir: string, configFile = CO
   writeRawConfig(raw, configFile);
 }
 
-/** Saves `scanRoots` and/or `repoPaths` updates into config.json. */
+/** Saves `scanRoots`, `repoPaths` and review-copy limits into config.json. */
 export function saveWorkspaceConfig(
-  patch: { scanRoots?: string[]; repoPaths?: Record<string, string | null> },
+  patch: {
+    scanRoots?: string[];
+    repoPaths?: Record<string, string | null>;
+    housekeeping?: { retentionDays?: number; maxWorktrees?: number };
+  },
   configFile = CONFIG_FILE,
 ): void {
   const raw = readRawConfig(configFile);
+  if (patch.housekeeping?.retentionDays !== undefined) raw.retentionDays = patch.housekeeping.retentionDays;
+  if (patch.housekeeping?.maxWorktrees !== undefined) raw.maxWorktrees = patch.housekeeping.maxWorktrees;
   if (patch.scanRoots !== undefined) {
     const seen = new Set<string>();
     const roots: string[] = [];

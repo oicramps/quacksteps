@@ -8,7 +8,8 @@ const store = process.env.QUACK_STORE === '1';
 
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
-  outDir: store ? '.output/store' : '.output',
+  // Not a dot-folder, so the browser's Load unpacked dialog shows it.
+  outDir: store ? 'dist/store' : 'dist',
   manifest: {
     name: 'Quacksteps',
     description:
