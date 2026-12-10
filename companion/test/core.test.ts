@@ -349,6 +349,28 @@ test('prompt contains the rules, diff, selection and question', () => {
   }
   assert.ok(!buildFollowUp([], '-v').startsWith('-'));
   assert.ok(!p.includes('Earlier in this conversation'));
+  assert.ok(!p.includes('# Answer format'));
+});
+
+test('the important-files task asks for a short ranked list of changed files', () => {
+  const input = {
+    owner: 'o',
+    repo: 'r',
+    prNumber: 1,
+    title: 'Add date helper',
+    body: '',
+    baseSha: 'a'.repeat(40),
+    headSha: 'b'.repeat(40),
+    diff: '+const x = 1;',
+    diffTruncated: false,
+    selections: [],
+    question: 'Which files should I read first?',
+    task: 'important_files' as const,
+  };
+  for (const p of [buildPrompt(input), buildFollowUp([], input.question, 'important_files')]) {
+    for (const s of ['# Answer format', 'numbered markdown list', 'lockfiles', 'let the PR decide how many']) assert.ok(p.includes(s), s);
+    assert.ok(!/at most \d+ files/.test(p));
+  }
 });
 
 test('prompts ask for short answers and code when an alternative is requested', () => {
@@ -406,6 +428,8 @@ test('explain_ci asks and checks requests are validated', () => {
   const msg = validateMessage(ask({ task: 'explain_ci' }));
   assert.equal(msg.type === 'ask' && msg.task, 'explain_ci');
   assert.throws(() => validateMessage(ask({ task: 'labels' })), ValidationError);
+  const files = validateMessage(ask({ task: 'important_files' }));
+  assert.equal(files.type === 'ask' && files.task, 'important_files');
   const checks = validateMessage({ type: 'checks', requestId: 'r1', pr: { owner: 'o', repo: 'r', number: 14 } });
   assert.equal(checks.type === 'checks' && checks.pr.number, 14);
   assert.throws(() => validateMessage({ type: 'checks', requestId: 'r1', pr: { owner: 'o', repo: '..', number: 1 } }), ValidationError);

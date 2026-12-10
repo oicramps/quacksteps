@@ -1,4 +1,5 @@
 import type { CodeSelection, CompanionMessage, ExtensionMessage } from '@quacksteps/shared';
+import type { FileTarget, RevealResult } from './github';
 import type { PageContext } from './page';
 
 /** Side panel -> background, over the panel's port. */
@@ -14,7 +15,11 @@ export type TabRequest =
   | { kind: 'get-context' }
   | { kind: 'get-selection' }
   /** Opens GitHub's comment box for these lines, or the conversation's box when null. */
-  | { kind: 'open-comment'; selection: CodeSelection | null };
+  | { kind: 'open-comment'; selection: CodeSelection | null }
+  /** Scrolls the PR's diff to a file (and lines), switching the tab to Files changed if needed. Answers a RevealResult. */
+  | ({ kind: 'reveal-file' } & FileTarget);
+
+export type { RevealResult };
 
 /** One-off runtime messages between the content script, background and side panel. */
 export type RuntimeMessage =

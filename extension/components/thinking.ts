@@ -1,10 +1,12 @@
+import type { AskTask } from '@quacksteps/shared';
+
 /**
  * Rotating "thinking" headlines. They are decoration
  * only: the factual activity lines underneath carry the meaning, so the
  * headline is hidden from screen readers.
  */
 
-export type Phase = 'waking' | 'preparing' | 'searching' | 'reading' | 'thinking' | 'writing' | 'slow' | 'ci';
+export type Phase = 'waking' | 'preparing' | 'searching' | 'reading' | 'thinking' | 'writing' | 'slow' | 'ci' | 'files';
 
 export const PHASE_MESSAGES: Record<Phase, string[]> = {
   waking: [
@@ -73,6 +75,13 @@ export const PHASE_MESSAGES: Record<Phase, string[]> = {
     'Taking the scenic route through the pond.',
     'Not stuck. Thorough. Esc if you disagree.',
   ],
+  files: [
+    'Sorting the plot from the paperwork…',
+    'Skipping the lockfile. You’re welcome.',
+    'Finding where the real change lives.',
+    'Ranking files. Snapshots came last. Again.',
+    'Following the change from the edges inward.',
+  ],
   ci: [
     'Reading the build log so you don’t have to…',
     'Following the stack trace downstream…',
@@ -92,14 +101,15 @@ export interface PhaseInput {
   activity: string[];
   text: string;
   elapsedMs: number;
-  /** Set while a "Check CI" answer is running, before it starts writing. */
-  task?: 'explain_ci';
+  /** Set for answers started from a button, which get their own headlines before writing starts. */
+  task?: AskTask;
 }
 
 export function pickPhase({ preparing, activity, text, elapsedMs, task }: PhaseInput): Phase {
   if (elapsedMs >= SLOW_AFTER_MS) return 'slow';
   if (preparing) return 'preparing';
   if (task === 'explain_ci' && !text) return 'ci';
+  if (task === 'important_files' && !text && !activity.length) return 'files';
   if (text) return 'writing';
   const last = activity.at(-1) ?? '';
   if (last.startsWith('Search')) return 'searching';

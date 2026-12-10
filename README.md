@@ -49,6 +49,8 @@ On macOS, install also compiles `~/.quack/bin/quack-menubar` when the Xcode Comm
 | **Ask with full repo context** | Open the side panel on any PR and ask a question—your agent can inspect callers, configs, and tests outside the diff. |
 | **Attach exact diff lines** | Click a line number in a GitHub diff (Shift-click for a range), then press **`Cmd/Ctrl+Shift+K`** or click **Ask Quacksteps**. |
 | **Triage failing CI (`Check CI`)** | When checks fail and `gh` is logged in, click **Check CI** to separate real PR regressions (with copyable patches) from flaky jobs. |
+| **What matters in this PR** | On a PR with no thread yet, click **Show me** to get the files that need a careful read, each with a one-line reason. |
+| **File links jump to the diff** | Any file link in an answer scrolls the PR page to that file (and line), switching to **Files changed** if needed. The arrow, or ⌘/Ctrl-click, opens a new tab instead. |
 | **Switch agents mid-thread** | Ask follow-ups in the same session, or switch between **Cursor** and **Claude Code** without losing earlier turns. |
 | **Draft review comments** | Turn any answer into an editable Markdown review comment and jump straight to the GitHub diff line. |
 | **Commit sync detection** | Quacksteps tracks the exact commit SHA behind each answer and offers **Re-ask on latest** when new commits land. |

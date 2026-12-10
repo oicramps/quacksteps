@@ -124,12 +124,33 @@ const CI_ANSWER = `**One real failure, one flake.** The unit test broke because 
 ${JSON.stringify(CI_FINDINGS, null, 2)}
 \`\`\`
 `;
+const FILES_ANSWER = `1. \`mobile/plugins/withReleaseOptimizations.js:15\` — New config plugin that writes the release Gradle flags; everything else depends on it.
+2. \`mobile/app.config.ts:41\` — Registers the plugin and keeps minification on, so the two can now disagree.
+3. \`mobile/android/gradle.properties\` — Generated output. Skim it to check the flags actually land.
+`;
+const FILES_TOOLS = [
+  event({ type: 'tool', summary: 'Read mobile/plugins/withReleaseOptimizations.js' }, 1300),
+  event({ type: 'tool', summary: 'Read mobile/app.config.ts' }, 1400),
+];
 const TOOLS = [
   event({ type: 'tool', summary: 'Searched repo for enableMinifyInReleaseBuilds' }, 1200),
   event({ type: 'tool', summary: 'Read mobile/app.config.ts' }, 1300),
   event({ type: 'tool', summary: 'Searched repo for withGradleProperties' }, 1400),
   event({ type: 'tool', summary: 'Read mobile/plugins/withReleaseOptimizations.js' }, 1500),
 ];
+const SNAP = 'integration-tests/__image_snapshots__/photos-page-integration-spec-ts-photo-grid';
+const WORK_TOOLS = [
+  'Searched repo for integration-tests/**/*',
+  'Read integration-tests/photos-page.integration.spec.ts',
+  'Ran git log --oneline 112101a968fd..91787a4937b8',
+  'Searched repo for node_modules/@acme/book-pages/**/*',
+  'Read integration-tests/test-utils.ts',
+  'Read integration-tests/setup.js',
+  'Read integration-tests/setup.ci.js',
+  `Read ${SNAP}-1-snap.png`,
+  `Read ${SNAP}-2-snap.png`,
+  `Read ${SNAP}-3-snap.png`,
+].map((summary, i) => event({ type: 'tool', summary }, 1200 + i * 60));
 const chunks = (text: string, from: number) =>
   text.match(/[\s\S]{1,40}/g)!.map((delta, i) => event({ type: 'text', delta }, from + i * 5));
 
@@ -173,6 +194,15 @@ const scripts: Record<string, Script> = {
     ...chunks(CI_ANSWER, 1200),
     event({ type: 'done', sessionId: 's1', headSha: SHA, model: 'sonnet' }, 2200),
   ],
+  'important-files': [
+    ...PREP,
+    progress('thinking', 1100),
+    ...FILES_TOOLS,
+    ...chunks(FILES_ANSWER, 1600),
+    event({ type: 'done', sessionId: 's1', headSha: SHA, model: 'auto' }, 2200),
+  ],
+  working: [...PREP, ...WORK_TOOLS],
+  'worked': [...PREP, ...WORK_TOOLS, ...chunks(ANSWER, 1900), event({ type: 'done', sessionId: 's1', headSha: SHA, model: 'auto' }, 2600)],
   'error-timeout': [
     ...PREP,
     ...TOOLS.slice(0, 2),
@@ -367,7 +397,7 @@ seedStorage({
 });
 
 const selection = { path: 'mobile/plugins/withReleaseOptimizations.js', startLine: 15, endLine: 30, side: 'new' as const };
-const noSelection = ['empty', 'empty-ci', 'explain-ci', 'loading', 'pr-no-clone', 'clone-failed', 'onboard'].includes(scenario);
+const noSelection = ['empty', 'empty-ci', 'explain-ci', 'important-files', 'loading', 'pr-no-clone', 'clone-failed', 'onboard'].includes(scenario);
 const page: PanelPage = {
   tabId: 1,
   pr:
@@ -383,13 +413,13 @@ const page: PanelPage = {
           headSha: SHA,
           latestSha: scenario === 'stale' ? NEWER_SHA : SHA,
           commits: 3,
-          files: 2,
+          files: 3,
           additions: 25,
           deletions: 3,
         },
   lastSelection: noSelection ? null : selection,
   theme: document.body.dataset.theme as 'light' | 'dark',
-  attachRequest: { seq: scenario === 'selection' || (Boolean(scripts[scenario]) && scenario !== 'explain-ci') ? 1 : 0, selection },
+  attachRequest: { seq: scenario === 'selection' || (Boolean(scripts[scenario]) && scenario !== 'explain-ci' && scenario !== 'important-files') ? 1 : 0, selection },
 };
 
 // The preview isn't focused when screenshotted, so the real clipboard would refuse.
@@ -412,9 +442,10 @@ async function type(text: string, send: boolean) {
 (async () => {
   await wait(150);
   if (scenario === 'selection') await type('Does this duplicate anything we already have?', false);
-  if (scenario === 'explain-ci') {
+  if (scenario === 'explain-ci' || scenario === 'important-files') {
     await wait(400);
-    [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Check CI')?.click();
+    const label = scenario === 'explain-ci' ? 'Check CI' : 'Show me';
+    [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === label)?.click();
   } else if (scripts[scenario]) await type('Does this duplicate anything we already have?', true);
   const click = (text: string) =>
     [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim().startsWith(text))?.click();

@@ -124,3 +124,20 @@ export const Folder = (p: P) => (
     <path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h2.6l1.5 1.5h4.9A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" />
   </Icon>
 );
+export const ExternalLink = (p: P) => (
+  <Icon {...p}>
+    <path d="M9.5 3.5h3v3M12.5 3.5L7.5 8.5M11 9.5V12a.5.5 0 0 1-.5.5H4a.5.5 0 0 1-.5-.5V5.5A.5.5 0 0 1 4 5h2.5" />
+  </Icon>
+);
+export const Files = (p: P) => (
+  <Icon {...p}>
+    <path d="M5.5 2.5h4l3 3v6a1 1 0 0 1-1 1h-6a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1z" />
+    <path d="M9.5 2.5v3h3M2.5 5v8a1 1 0 0 0 1 1h6" />
+  </Icon>
+);
+export const ImageIcon = (p: P) => (
+  <Icon {...p}>
+    <rect x="2" y="3" width="12" height="10" rx="1.5" />
+    <path d="M2.5 11.5l3.5-3.5 2.5 2.5 2-2 3 3" />
+  </Icon>
+);

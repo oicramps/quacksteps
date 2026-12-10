@@ -141,7 +141,11 @@ export function AgentPicker({
     <Menu label="Agent" variant="agent" button={button} open={open} setOpen={setOpen} disabled={offline || !agents.length}>
       <div className="menu-head">
         <span className="menu-title">Agent</span>
-        {companionVersion && <span>Companion v{companionVersion} · connected</span>}
+        {companionVersion && (
+          <span className="menu-companion" title={`Companion v${companionVersion} is connected`}>
+            <StatusDot tone="ok" /> Companion v{companionVersion}
+          </span>
+        )}
       </div>
       <div role="listbox" aria-label="Agents">
         {agents.map((b) => {
