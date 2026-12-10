@@ -15,8 +15,8 @@ import {
   splitPath,
 } from './trailSteps';
 
-/** Older groups beyond this fold into "N earlier steps" while the agent works. */
-const MAX_LIVE_GROUPS = 8;
+/** Only the latest few groups show while the agent works; the counts cover the rest. */
+const MAX_LIVE_GROUPS = 4;
 
 function KindIcon({ kind }: { kind: StepKind }) {
   switch (kind) {
@@ -52,31 +52,28 @@ function Target({ step }: { step: Step }) {
   if (step.kind === 'read' || step.kind === 'image') {
     const { dir, name } = splitPath(step.target);
     return (
-      <span className="trail-target mono">
+      <span className="trail-target mono" title={step.target}>
         <b>{shortName(name)}</b> {dir && <span className="trail-dir">{dir}</span>}
       </span>
     );
   }
   if (step.kind === 'run') {
     return (
-      <code className="trail-cmd">
+      <code className="trail-cmd" title={step.target}>
         <span className="trail-prompt">$</span> {step.target}
       </code>
     );
   }
-  if (step.kind === 'other') return <span className="trail-target">{step.target}</span>;
-  return <code className="trail-target mono">{step.target}</code>;
+  if (step.kind === 'other') return <span className="trail-target" title={step.target}>{step.target}</span>;
+  return <code className="trail-target mono" title={step.target}>{step.target}</code>;
 }
 
 function GroupBody({ group }: { group: StepGroup }) {
   if (group.steps.length === 1) return <Target step={group.steps[0]} />;
+  const names = group.steps.map((s) => shortName(splitPath(s.target).name, 28));
   return (
-    <span className="trail-chips">
-      {group.steps.map((s, i) => (
-        <span key={i} className="trail-chip mono" title={s.target}>
-          {shortName(splitPath(s.target).name, 28)}
-        </span>
-      ))}
+    <span className="trail-target mono" title={group.steps.map((s) => s.target).join('\n')}>
+      {names.join(' · ')}
     </span>
   );
 }
@@ -116,27 +113,14 @@ export function LiveTrail({ activity, live }: { activity: string[]; live: boolea
   const groups = groupSteps(current ? steps.slice(0, -1) : steps);
   const hidden = Math.max(0, groups.length - MAX_LIVE_GROUPS);
   const shown = groups.slice(hidden);
-  const hiddenSteps = groups.slice(0, hidden).reduce((n, g) => n + g.steps.length, 0);
   return (
     <section className="trail" aria-label="What the agent has done so far">
       {counts.length > 0 && (
-        <div className="trail-counts" aria-hidden="true">
-          {counts.map((c) => {
-            const [n, ...rest] = c.split(' ');
-            return (
-              <span key={c} className="trail-count">
-                <b>{n}</b> {rest.join(' ')}
-              </span>
-            );
-          })}
-        </div>
+        <p className="trail-counts" aria-hidden="true">
+          {counts.join(' · ')}
+        </p>
       )}
       <ol className="trail-steps" aria-live="polite">
-        {hiddenSteps > 0 && (
-          <li className="trail-earlier muted small">
-            {hiddenSteps} earlier {hiddenSteps === 1 ? 'step' : 'steps'}
-          </li>
-        )}
         {shown.map((g, i) => (
           <TrailRow key={hidden + i} kind={g.kind} label={groupHead(g)}>
             <GroupBody group={g} />

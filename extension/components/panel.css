@@ -934,16 +934,78 @@ button.pill.suggestion:hover {
 .review-action + .review-action {
   border-top: 1px solid var(--quack-border);
 }
-.review-action-icon {
-  display: inline-flex;
+
+/* "What matters in this PR": the answer's shape, previewed. */
+.matters {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--quack-border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.matters-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 14px 8px;
+}
+.matters-head span {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--quack-text-muted);
+}
+.matters-preview {
+  margin: 0;
+  padding: 2px 14px 10px;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.matters-preview li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.matters-n {
+  display: flex;
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  background: var(--quack-cream);
+  width: 20px;
+  height: 20px;
+  box-sizing: border-box;
+  border: 1px dashed var(--quack-border);
+  border-radius: 999px;
+  color: var(--quack-text-subtle);
+  font-size: 11px;
+  font-weight: 700;
+}
+.matters-n.first {
+  border-color: var(--quack-orange);
   color: var(--quack-warn);
+}
+.matters-bar {
+  flex: none;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--quack-border);
+}
+.matters-bar.faint {
+  background: var(--quack-border-soft);
+}
+.matters-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--quack-border-soft);
+  background: var(--quack-surface);
+}
+.matters-foot span {
+  font-size: 12px;
+  color: var(--quack-text-subtle);
 }
 
 /* "Ask about specific lines": a small looping demo plus the steps it acts out.
@@ -1816,106 +1878,70 @@ a.button {
 .trail {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 .trail-counts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.trail-count {
-  height: 22px;
-  padding: 0 8px;
-  border-radius: 999px;
-  background: var(--quack-surface);
-  font-size: 12px;
-  line-height: 22px;
-  color: var(--quack-text-muted);
-  font-variant-numeric: tabular-nums;
-}
-.trail-count b {
-  color: var(--quack-text);
-}
-/* A dotted path down the left; each step stands on it with its icon. */
-.trail-steps {
-  position: relative;
   margin: 0;
-  padding: 0 0 0 34px;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.trail-steps::before {
-  content: '';
-  position: absolute;
-  left: 11px;
-  top: 12px;
-  bottom: 12px;
-  border-left: 2px dotted var(--quack-border);
-}
-.trail-step {
-  position: relative;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 3px;
-  animation: line-in 0.3s ease-out;
-}
-.trail-mark {
-  position: absolute;
-  left: -34px;
-  top: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 999px;
-  background: var(--quack-bg);
-  box-shadow: inset 0 0 0 1px var(--quack-border);
-  color: var(--quack-text-muted);
-}
-.trail-step.live .trail-mark {
-  background: var(--quack-yellow);
-  box-shadow: none;
-  color: var(--quack-ink);
-  animation: trail-pulse 1.2s ease-in-out infinite;
-}
-@keyframes trail-pulse {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 rgb(255 204 51 / 45%);
-  }
-  50% {
-    box-shadow: 0 0 0 5px rgb(255 204 51 / 0%);
-  }
-}
-.trail-label {
   font-size: 12px;
   line-height: 16px;
   color: var(--quack-text-subtle);
+  font-variant-numeric: tabular-nums;
 }
-.trail-step.live .trail-label {
-  color: var(--quack-warn);
-  font-weight: 600;
+/* The latest few steps, one line each. Older ones fade; the current one
+   is highlighted. The full target is in the title tooltip. */
+.trail-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
-.trail-earlier {
-  padding-left: 0;
+.trail-step {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 20px;
+  white-space: nowrap;
+  font-size: 12px;
+  animation: line-in 0.3s ease-out;
+}
+.trail-step:not(.live):nth-last-child(n + 3) {
+  opacity: 0.6;
+}
+.trail-mark {
+  display: flex;
+  flex: none;
+  color: var(--quack-text-subtle);
+}
+.trail-label {
+  flex: none;
+  max-width: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 16px;
+  color: var(--quack-text-subtle);
 }
 .trail-target {
-  max-width: 100%;
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 12px;
   line-height: 18px;
   color: var(--quack-text);
-  overflow-wrap: anywhere;
 }
 .trail-target b {
   font-weight: 600;
 }
 .trail-dir {
   color: var(--quack-text-subtle);
+}
+.trail-step.live .trail-mark,
+.trail-step.live .trail-label {
+  color: var(--quack-warn);
+  font-weight: 600;
 }
 .trail-step.live .trail-target {
   background: linear-gradient(90deg, var(--quack-text-muted) 0%, var(--quack-text) 50%, var(--quack-text-muted) 100%);
@@ -1934,13 +1960,11 @@ a.button {
   }
 }
 .trail-cmd {
-  max-width: 100%;
+  flex: 0 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding: 2px 8px;
-  border-radius: 6px;
-  background: var(--quack-surface);
   font-size: 12px;
   line-height: 18px;
 }
