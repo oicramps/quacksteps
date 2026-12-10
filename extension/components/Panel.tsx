@@ -24,7 +24,7 @@ import { AnswerBody } from './CiReport';
 import { Footprints, LiveTrail, TrailRecap } from './ActivityTrail';
 import { DuckError, DuckSuccess, QuackstepsLogo, StatusIcon } from './brand';
 import { CommandBlock, FixSteps } from './FixSteps';
-import { ArrowUp, ChevronRight, Circle, Close, CollapsePanel, FileIcon, Files, Gear, Plus, Retry, Search, StopSquare, Terminal, Warning } from './icons';
+import { ArrowUp, ChevronRight, Circle, Close, CollapsePanel, FileIcon, Gear, Plus, Retry, Search, StopSquare, Terminal, Warning } from './icons';
 import { type CloneState, ClonedIntro, type FolderActions, Onboarding, type PickHandler, RepoMissing, type SavePatch, SettingsView } from './Setup';
 import type { RepoLink } from './Markdown';
 import { type Phase, ROTATE_MS, messagesFor, nextMessage, pickPhase } from './thinking';
@@ -1249,40 +1249,71 @@ function EmptyAsk({
         <h2 className="display">Explain it to the duck.</h2>
         <p className="muted">Ask anything about this PR in the box below, or start here.</p>
       </div>
-      {(failing.length > 0 || showFiles) && (
-        <ul className="review-actions" aria-label="Ways to start">
-          {failing.length > 0 && (
-            <li className="review-action failing">
-              <StatusIcon kind="error" size={20} />
-              <span className="review-copy">
-                <strong>{failing.length === 1 ? '1 check failing' : `${failing.length} checks failing`}</strong>
-                <span>Find out if it’s this PR or a flake</span>
-              </span>
-              <button type="button" className="primary" disabled={!canAsk} onClick={onCheck}>
-                Check CI
-              </button>
-            </li>
-          )}
-          {showFiles && (
-            <li className="review-action">
-              <span className="review-action-icon" aria-hidden="true">
-                <Files size={16} />
-              </span>
-              <span className="review-copy">
-                <strong>Not sure where to start?</strong>
-                <span>
-                  {fileCount ? `Of the ${fileCount} files changed, see` : 'See'} which ones matter most, and why.
-                </span>
-              </span>
-              <button type="button" className={failing.length ? 'secondary' : 'primary'} disabled={!canAsk} onClick={onImportantFiles}>
-                Show me
-              </button>
-            </li>
-          )}
+      {failing.length > 0 && (
+        <ul className="review-actions" aria-label="Failing checks">
+          <li className="review-action failing">
+            <StatusIcon kind="error" size={20} />
+            <span className="review-copy">
+              <strong>{failing.length === 1 ? '1 check failing' : `${failing.length} checks failing`}</strong>
+              <span>Find out if it’s this PR or a flake</span>
+            </span>
+            <button type="button" className="primary" disabled={!canAsk} onClick={onCheck}>
+              Check CI
+            </button>
+          </li>
         </ul>
       )}
+      {showFiles && <WhatMatters fileCount={fileCount} canAsk={canAsk} secondary={failing.length > 0} onShow={onImportantFiles} />}
       <HowToAsk />
     </div>
+  );
+}
+
+/**
+ * "What matters in this PR": a preview of the answer's shape (a numbered
+ * list, still blank) so the action reads as a result to get, not a hint.
+ */
+function WhatMatters({
+  fileCount,
+  canAsk,
+  secondary,
+  onShow,
+}: {
+  fileCount?: number;
+  canAsk: boolean;
+  /** Failing CI keeps the yellow button; this one steps back. */
+  secondary: boolean;
+  onShow: () => void;
+}) {
+  const bars: [number, number][] = [
+    [46, 22],
+    [34, 30],
+    [40, 16],
+  ];
+  return (
+    <section className="matters" aria-labelledby="matters-title">
+      <div className="matters-head">
+        <strong id="matters-title">What matters in this PR</strong>
+        <span>
+          {fileCount ? `${fileCount} files changed. ` : ''}See which need a careful read, and why.
+        </span>
+      </div>
+      <ol className="matters-preview" aria-hidden="true">
+        {bars.map(([a, b], i) => (
+          <li key={i}>
+            <span className={i === 0 ? 'matters-n first' : 'matters-n'}>{i + 1}</span>
+            <span className="matters-bar" style={{ width: `${a}%` }} />
+            <span className="matters-bar faint" style={{ width: `${b}%` }} />
+          </li>
+        ))}
+      </ol>
+      <div className="matters-foot">
+        <span>Click any result to jump to it in the diff</span>
+        <button type="button" className={secondary ? 'secondary' : 'primary'} disabled={!canAsk} onClick={onShow}>
+          Show me
+        </button>
+      </div>
+    </section>
   );
 }
 
