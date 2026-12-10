@@ -17,6 +17,7 @@ import {
   readHeadSha,
   readPrStats,
   readPrTitle,
+  revealFile,
 } from '../lib/github';
 import type { RuntimeMessage, TabRequest } from '../lib/messages';
 import type { PageContext } from '../lib/page';
@@ -217,6 +218,10 @@ export default defineContentScript({
         // The hash this sets is ours, not a pick by the user.
         sendResponse(openCommentFor(msg.selection));
         loadedHash = location.hash;
+      } else if (msg?.kind === 'reveal-file') {
+        revealFile(msg).then(sendResponse, () => sendResponse('not-in-diff'));
+        // Answered asynchronously.
+        return true;
       }
       return false;
     };

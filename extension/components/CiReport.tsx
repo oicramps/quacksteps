@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import type { CheckRun } from '@quacksteps/shared';
+import type { AskTask, CheckRun } from '@quacksteps/shared';
 import { type CiFinding, parseCiReport } from '@quacksteps/shared';
 import { StatusIcon } from './brand';
+import { FileGuide } from './FileGuide';
 import { type RepoLink, Markdown } from './Markdown';
 
 const VERDICT = {
@@ -72,18 +73,21 @@ function CiCard({ finding, link, job }: { finding: CiFinding; link: RepoLink; jo
   );
 }
 
-/** Renders a CI answer as cards when it contains a valid quack-ci block, otherwise as Markdown. */
+/** Renders a CI answer as cards, an important-files answer as a ranked list, anything else as Markdown. */
 export function AnswerBody({
   text,
   link,
   streaming,
   checks,
+  task,
 }: {
   text: string;
   link: RepoLink;
   streaming?: boolean;
   checks: CheckRun[];
+  task?: AskTask;
 }) {
+  if (task === 'important_files') return <FileGuide text={text} link={link} streaming={streaming} />;
   const report = parseCiReport(text);
   if (!report.findings) {
     return <Markdown text={report.pending ? report.prose : text} link={link} streaming={streaming} />;

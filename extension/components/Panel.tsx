@@ -3,6 +3,7 @@ import { browser } from 'wxt/browser';
 import type {
   AgentId,
   AgentStatus,
+  AskTask,
   CheckRun,
   CodeSelection,
   CompanionMessage,
@@ -15,14 +16,15 @@ import type {
 } from '@quacksteps/shared';
 import { INSTALL_COMMAND, PROTOCOL_VERSION, QUACK_VERSION, ciCommentText, isOlderVersion, parseCiReport } from '@quacksteps/shared';
 import { type CompanionClient, newRequestId } from '../lib/client';
-import { prKey, selectionChip, selectionLabel } from '../lib/github';
+import { type FileTarget, prKey, selectionChip, selectionLabel } from '../lib/github';
 import type { PanelPage } from '../lib/page';
-import type { TabRequest } from '../lib/messages';
+import type { RevealResult, TabRequest } from '../lib/messages';
 import { AgentPicker, ModelPicker, StatusDot, agentLabel, agentNeedsUpdate, agentStateLabel, modelLabel } from './AgentPicker';
 import { AnswerBody } from './CiReport';
+import { Footprints, LiveTrail, TrailRecap } from './ActivityTrail';
 import { DuckError, DuckSuccess, QuackstepsLogo, StatusIcon } from './brand';
 import { CommandBlock, FixSteps } from './FixSteps';
-import { ArrowUp, ChevronRight, Circle, Close, CollapsePanel, FileIcon, Gear, Plus, Retry, Search, StopSquare, Terminal, Warning } from './icons';
+import { ArrowUp, ChevronRight, Circle, Close, CollapsePanel, FileIcon, Files, Gear, Plus, Retry, Search, StopSquare, Terminal, Warning } from './icons';
 import { type CloneState, ClonedIntro, type FolderActions, Onboarding, type PickHandler, RepoMissing, type SavePatch, SettingsView } from './Setup';
 import type { RepoLink } from './Markdown';
 import { type Phase, ROTATE_MS, messagesFor, nextMessage, pickPhase } from './thinking';
@@ -43,8 +45,8 @@ interface Turn {
   finishedAt?: number;
   /** First question of the thread, which also creates or refreshes the worktree. */
   first: boolean;
-  /** Set for the Check CI action, which asks the agent to explain failing checks. */
-  task?: 'explain_ci';
+  /** Set for answers started from a button: Check CI, or the files worth reading first. */
+  task?: AskTask;
 }
 
 interface Thread {
@@ -91,6 +93,7 @@ type Connection =
   | { state: 'disconnected'; error: string };
 
 const EXPLAIN_CI = 'Explain failing CI';
+const IMPORTANT_FILES = 'Which files should I read first, and why?';
 
 interface Prefs {
   agent: AgentId;
@@ -559,7 +562,7 @@ export function Panel({ page, client }: { page: PanelPage; client: CompanionClie
     savePrefs({ ...prefs, models: { ...prefs.models, [agent]: m }, recentModels: { ...prefs.recentModels, [agent]: recent } });
   }
 
-  function ask(text = question, selections = chips, useAgent = agent, task?: 'explain_ci') {
+  function ask(text = question, selections = chips, useAgent = agent, task?: AskTask) {
     const status = agents.find((b) => b.id === useAgent);
     if (!pr || !text.trim() || running || status?.state !== 'ready') return;
     const useModel = modelFor(useAgent);
@@ -602,7 +605,8 @@ export function Panel({ page, client }: { page: PanelPage; client: CompanionClie
         question: turn.question,
         sessionId,
         ...(history.length && { history }),
-        ...(task && { task }),
+        // An older companion rejects tasks it doesn't know; the question alone still gets an answer.
+        ...(task && !(task === 'important_files' && companionOutdated) && { task }),
       },
       (msg: CompanionMessage) => {
         if (msg.type === 'progress') {
@@ -659,6 +663,18 @@ export function Panel({ page, client }: { page: PanelPage; client: CompanionClie
     }
   }
 
+  /** Scrolls the PR tab's diff to the file; opens it in a new tab when the diff doesn't have it. */
+  function revealFile(target: FileTarget, url: string) {
+    const fallback = () => window.open(url, '_blank', 'noopener,noreferrer');
+    if (page.tabId === null) return fallback();
+    browser.tabs
+      .sendMessage(page.tabId, { kind: 'reveal-file', ...target } satisfies TabRequest)
+      .then((result) => {
+        if ((result as RevealResult | undefined) !== 'scrolled' && result !== 'navigating') fallback();
+      })
+      .catch(fallback);
+  }
+
   function openComment(selection: CodeSelection | null) {
     if (page.tabId === null) return;
     browser.tabs.sendMessage(page.tabId, { kind: 'open-comment', selection } satisfies TabRequest).catch(() => {});
@@ -695,9 +711,13 @@ export function Panel({ page, client }: { page: PanelPage; client: CompanionClie
       ? lastDone
       : undefined;
 
+  const companionOutdated = connection.state === 'connected' && isOlderVersion(connection.version, QUACK_VERSION);
+  const revealRef = useRef(revealFile);
+  revealRef.current = revealFile;
+  const reveal = useCallback((target: FileTarget, url: string) => revealRef.current(target, url), []);
   const repoLink = useMemo<RepoLink | null>(
-    () => (pr ? { owner: pr.owner, repo: pr.repo, sha: knownSha } : null),
-    [pr?.owner, pr?.repo, knownSha],
+    () => (pr ? { owner: pr.owner, repo: pr.repo, sha: knownSha, reveal } : null),
+    [pr?.owner, pr?.repo, knownSha, reveal],
   );
 
   // Stable for the panel's lifetime and always calling the latest handlers, so memoized turns don't re-render.
@@ -896,8 +916,10 @@ export function Panel({ page, client }: { page: PanelPage; client: CompanionClie
             {empty && !loading && !chips.length && !repoMissing && !justCloned && (
               <EmptyAsk
                 failing={checks?.available ? checks.failing : []}
-                canCheck={agentStatus?.state === 'ready' && !running}
+                canAsk={agentStatus?.state === 'ready' && !running}
                 onCheck={() => ask(EXPLAIN_CI, [], agent, 'explain_ci')}
+                onImportantFiles={() => ask(IMPORTANT_FILES, [], agent, 'important_files')}
+                fileCount={pr.files}
               />
             )}
             {empty && agentStatus?.state === 'ready' && chips.length > 0 && <SelectionSuggestions chips={chips} onPick={(q) => ask(q)} />}
@@ -1206,22 +1228,57 @@ function folderProblem(w: WorkspaceStatus): string {
   return 'A linked repo needs attention. Open Settings to fix it.';
 }
 
-function EmptyAsk({ failing, canCheck, onCheck }: { failing: CheckRun[]; canCheck: boolean; onCheck: () => void }) {
+function EmptyAsk({
+  failing,
+  canAsk,
+  onCheck,
+  onImportantFiles,
+  fileCount,
+}: {
+  failing: CheckRun[];
+  canAsk: boolean;
+  onCheck: () => void;
+  onImportantFiles: () => void;
+  /** Files changed, when GitHub shows the count. One file needs no ranking. */
+  fileCount?: number;
+}) {
+  const showFiles = fileCount === undefined || fileCount > 1;
   return (
     <div className="empty-ask">
-      <h2 className="display">Explain it to the duck.</h2>
-      {failing.length > 0 && (
-        <ul className="review-actions" aria-label="Actions for this PR">
-          <li className="review-action failing">
-            <StatusIcon kind="error" size={20} />
-            <span className="review-copy">
-              <strong>{failing.length === 1 ? '1 check failing' : `${failing.length} checks failing`}</strong>
-              <span>Find out if it’s this PR or a flake</span>
-            </span>
-            <button type="button" className="primary" disabled={!canCheck} onClick={onCheck}>
-              Check CI
-            </button>
-          </li>
+      <div className="empty-ask-head">
+        <h2 className="display">Explain it to the duck.</h2>
+        <p className="muted">Ask anything about this PR in the box below, or start here.</p>
+      </div>
+      {(failing.length > 0 || showFiles) && (
+        <ul className="review-actions" aria-label="Ways to start">
+          {failing.length > 0 && (
+            <li className="review-action failing">
+              <StatusIcon kind="error" size={20} />
+              <span className="review-copy">
+                <strong>{failing.length === 1 ? '1 check failing' : `${failing.length} checks failing`}</strong>
+                <span>Find out if it’s this PR or a flake</span>
+              </span>
+              <button type="button" className="primary" disabled={!canAsk} onClick={onCheck}>
+                Check CI
+              </button>
+            </li>
+          )}
+          {showFiles && (
+            <li className="review-action">
+              <span className="review-action-icon" aria-hidden="true">
+                <Files size={16} />
+              </span>
+              <span className="review-copy">
+                <strong>Not sure where to start?</strong>
+                <span>
+                  {fileCount ? `Of the ${fileCount} files changed, see` : 'See'} which ones matter most, and why.
+                </span>
+              </span>
+              <button type="button" className={failing.length ? 'secondary' : 'primary'} disabled={!canAsk} onClick={onImportantFiles}>
+                Show me
+              </button>
+            </li>
+          )}
         </ul>
       )}
       <HowToAsk />
@@ -1229,32 +1286,73 @@ function EmptyAsk({ failing, canCheck, onCheck }: { failing: CheckRun[]; canChec
   );
 }
 
+/**
+ * A looping demo of asking about specific lines, drawn in the panel's own
+ * tokens. Decorative: the numbered steps beside it carry the instructions.
+ * With reduced motion it rests on the finished state.
+ */
 function HowToAsk() {
+  const rows: { n: number; code: string; added?: boolean }[] = [
+    { n: 38, code: 'export async function deleteInvoice(id, user) {' },
+    { n: 39, code: '  if (!user.isOwner) throw new Forbidden()' },
+    { n: 40, code: '  const invoice = await invoices.find(id)', added: true },
+    { n: 41, code: '  return softDelete(invoice)', added: true },
+    { n: 42, code: '}' },
+  ];
   return (
     <section className="howto" aria-labelledby="howto-ask">
-      <h3 id="howto-ask">Ask about specific code</h3>
-      <div className="howto-diff" aria-hidden="true">
-        <div>
-          <span className="ln">39</span>
-          <span>if (!user.isOwner) …</span>
-        </div>
-        <div className="sel">
-          <span className="ln">40</span>
-          <span>const invoice = await …</span>
-        </div>
-        <div className="sel">
-          <span className="ln">41</span>
-          <span>return softDelete(…)</span>
-        </div>
-        <div>
-          <span className="ln">42</span>
-          <span>{'}'}</span>
-        </div>
+      <div className="howto-head">
+        <h3 id="howto-ask">Ask about specific lines</h3>
+        <span className="muted small">Works on any diff in this PR</span>
       </div>
-      <ol>
-        <li>Click a line number in the diff, Shift-click another to select a range.</li>
-        <li>
-          Press <kbd>{SHORTCUT}</kbd> or click <strong>Ask Quacksteps</strong>.
+      <div className="howto-demo" aria-hidden="true">
+        <div className="demo-file">
+          <span className="demo-file-name">src/billing/invoices.ts</span>
+        </div>
+        <div className="demo-diff">
+          {rows.map((r) => (
+            <div key={r.n} className={`demo-row${r.added ? ' added' : ''}${r.n === 40 ? ' sel-a' : r.n === 41 ? ' sel-b' : ''}`}>
+              <span className="ln">{r.n}</span>
+              <span className="sign">{r.added ? '+' : ' '}</span>
+              <span className="code">{r.code}</span>
+            </div>
+          ))}
+          <span className="demo-ask">
+            <span className="demo-ask-badge">
+              <QuackstepsLogo size={7} onDark />
+            </span>
+            Ask Quacksteps
+          </span>
+        </div>
+        <div className="demo-composer">
+          <span className="demo-chip">
+            <span>
+              <span className="chip-dir">billing/</span>
+              <b>invoices.ts</b>
+            </span>
+            <span className="chip-lines">L40–41</span>
+          </span>
+          <span className="demo-placeholder">Ask about this code…</span>
+        </div>
+        <svg className="demo-cursor" width="14" height="18" viewBox="0 0 14 18">
+          <path d="M1 1v13.5l3.6-3.3 2.4 5.6 2.3-1-2.4-5.5H12z" />
+        </svg>
+        <kbd className="demo-shift">⇧ Shift</kbd>
+      </div>
+      <ol className="howto-steps">
+        <li className="step-1">
+          <span className="step-n">1</span>
+          <span>Click a line number in the diff.</span>
+        </li>
+        <li className="step-2">
+          <span className="step-n">2</span>
+          <span>Shift-click another line to grab the whole range.</span>
+        </li>
+        <li className="step-3">
+          <span className="step-n">3</span>
+          <span>
+            Press <kbd>{SHORTCUT}</kbd> or <strong>Ask Quacksteps</strong>, then type your question.
+          </span>
         </li>
       </ol>
     </section>
@@ -1548,30 +1646,6 @@ function DraftComment({
   );
 }
 
-function activityIcon(summary: string) {
-  if (summary.startsWith('Search')) return <Search size={14} />;
-  if (summary.startsWith('Ran')) return <Terminal size={14} />;
-  return <FileIcon size={14} />;
-}
-
-function activitySummary(activity: string[]): string {
-  const count = (prefix: string) => activity.filter((a) => a.startsWith(prefix)).length;
-  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-  const reads = count('Read ');
-  const searches = count('Searched ');
-  const lists = count('Listed ');
-  const commands = count('Ran ');
-  const other = activity.length - reads - searches - lists - commands;
-  const parts = [
-    reads && `Paddled through ${plural(reads, 'file', 'files')}`,
-    searches && plural(searches, 'search', 'searches'),
-    lists && plural(lists, 'listing', 'listings'),
-    commands && plural(commands, 'command', 'commands'),
-    other && plural(other, 'other step', 'other steps'),
-  ].filter(Boolean);
-  return parts.join(' · ');
-}
-
 /** The alert's headline: it may wink; the explanation under it stays plain. */
 function errorTitle(code: ErrorCode | 'disconnected', agent: string, seconds: number): string {
   switch (code) {
@@ -1693,37 +1767,23 @@ const TurnView = memo(function TurnView({
           </div>
 
           {turn.activity.length > 0 &&
-            (isRunning || activityOpen ? (
-              <ul className="activity" aria-live="polite">
-                {turn.activity.map((a, i) => {
-                  const live = isRunning && i === turn.activity.length - 1 && !turn.text;
-                  return (
-                    <li key={i} className={live ? 'live' : ''}>
-                      {!isRunning && activityIcon(a)}
-                      <span>{a}</span>
-                    </li>
-                  );
-                })}
-                {!isRunning && (
-                  <li>
-                    <button type="button" className="link small" onClick={() => setActivityOpen(false)}>
-                      Hide steps
-                    </button>
-                  </li>
-                )}
-              </ul>
+            (isRunning ? (
+              <LiveTrail activity={turn.activity} live={!turn.text} />
             ) : (
-              <button type="button" className="activity-toggle" onClick={() => setActivityOpen(true)}>
-                <ChevronRight size={14} /> {activitySummary(turn.activity)}
-                {cancelled || error ? ' before it stopped' : ''}
-              </button>
+              <TrailRecap
+                activity={turn.activity}
+                open={activityOpen}
+                onToggle={() => setActivityOpen((o) => !o)}
+                stopped={!!(cancelled || error)}
+                link={link}
+              />
             ))}
 
-          {turn.text && <AnswerBody text={turn.text} link={link} streaming={isRunning} checks={checks} />}
+          {turn.text && <AnswerBody text={turn.text} link={link} streaming={isRunning} checks={checks} task={turn.task} />}
 
           {isRunning && (
             <div className="thinking">
-              <StatusIcon kind="loading" size={18} />
+              <Footprints />
               <ThinkingHeadline
                 phase={pickPhase({ preparing, activity: turn.activity, text: turn.text, elapsedMs, task: turn.task })}
                 agent={label}

@@ -147,7 +147,7 @@ export async function handleAsk(req: AskRequest, send: Send, signal: AbortSignal
         })),
       });
     } else if (req.sessionId) {
-      prompt = buildFollowUp(selections, req.question);
+      prompt = buildFollowUp(selections, req.question, req.task);
     } else {
       const { diff, truncated } = await prDiff(clone, ctx.baseSha, ctx.headSha);
       prompt = buildPrompt({
@@ -163,6 +163,7 @@ export async function handleAsk(req: AskRequest, send: Send, signal: AbortSignal
         selections,
         question: req.question,
         history: req.history,
+        task: req.task,
       });
     }
 

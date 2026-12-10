@@ -265,6 +265,82 @@ export function openCommentFor(s: CodeSelection | null): boolean {
   return !!button;
 }
 
+/** A file (and optionally lines on its new side) that an answer points at. */
+export interface FileTarget {
+  path: string;
+  startLine?: number;
+  endLine?: number;
+}
+
+/**
+ * `scrolled`: the file is on screen now. `navigating`: the tab is loading Files changed
+ * and GitHub will scroll there. `not-in-diff`: this PR doesn't change that file.
+ */
+export type RevealResult = 'scrolled' | 'navigating' | 'not-in-diff';
+
+/** GitHub anchors each file in a PR diff as "diff-" + the SHA-256 of its path. */
+export async function diffAnchorFor(path: string): Promise<string> {
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(path.replace(/^\.?\//, '')));
+  return [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+const onFilesTab = () => /\/pull\/\d+\/(files|changes)(\/|$)/.test(location.pathname);
+
+/** A short yellow glow, so the eye lands on what just scrolled into view. */
+function flash(el: Element, kind: 'file' | 'row') {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || !('animate' in el)) return;
+  const frames =
+    kind === 'row'
+      ? [{ backgroundColor: 'rgb(255 204 51 / 45%)' }, { backgroundColor: 'rgb(255 204 51 / 0%)' }]
+      : [{ boxShadow: '0 0 0 3px rgb(255 204 51 / 90%)' }, { boxShadow: '0 0 0 3px rgb(255 204 51 / 0%)' }];
+  (el as HTMLElement).animate(frames, { duration: 1600, easing: 'ease-out' });
+}
+
+function scrollToElement(el: HTMLElement, block: ScrollLogicalPosition) {
+  // Clears GitHub's sticky PR header and file header.
+  if (block === 'start') el.style.scrollMarginTop = '120px';
+  el.scrollIntoView({ block, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+}
+
+/**
+ * Brings a file of this PR's diff on screen without opening a new tab. On the
+ * Conversation or Commits tab, loads Files changed at that file instead.
+ */
+export async function revealFile(target: FileTarget): Promise<RevealResult> {
+  const pr = parsePrUrl(location.href);
+  if (!pr) return 'not-in-diff';
+  const anchor = await diffAnchorFor(target.path);
+  if (!onFilesTab()) {
+    location.assign(`/${pr.owner}/${pr.repo}/pull/${pr.number}/files#diff-${anchor}`);
+    return 'navigating';
+  }
+  const file = document.getElementById(`diff-${anchor}`);
+  if (file) {
+    const line = target.startLine ? lineElementFor({ fileAnchor: anchor, side: 'new' }, target.startLine) : null;
+    const row = line?.closest<HTMLElement>('tr, [role="row"]') ?? null;
+    // A line inside a folded (viewed) file isn't laid out; the file header is.
+    if (row && row.getClientRects().length) {
+      scrollToElement(row, 'center');
+      const last = Math.min(target.endLine ?? target.startLine!, target.startLine! + 40);
+      for (let n = target.startLine!; n <= last; n++) {
+        const r = n === target.startLine ? row : lineElementFor({ fileAnchor: anchor, side: 'new' }, n)?.closest('tr, [role="row"]');
+        if (r) flash(r, 'row');
+      }
+    } else {
+      scrollToElement(file, 'start');
+      flash(file, 'file');
+    }
+    return 'scrolled';
+  }
+  // Big diffs render files lazily; the file tree links to every one of them.
+  const treeLink = document.querySelector<HTMLElement>(`a[href$="#diff-${anchor}"]`);
+  if (treeLink) {
+    treeLink.click();
+    return 'scrolled';
+  }
+  return 'not-in-diff';
+}
+
 export function selectionLabel(s: CodeSelection): string {
   const lines = s.startLine ? ` · L${s.startLine}${s.endLine && s.endLine !== s.startLine ? `–${s.endLine}` : ''}` : '';
   const name = s.path ?? (s.fileAnchor ? 'Selected lines' : 'Selected code');

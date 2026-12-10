@@ -1,14 +1,17 @@
-import { useMemo, useState } from 'react';
+import { type MouseEvent, type ReactNode, useMemo, useState } from 'react';
 import ReactMarkdown, { type Components, type ExtraProps } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { highlight, languageFor } from './highlight';
-import { CopyIcon } from './icons';
+import type { FileTarget } from '../lib/github';
+import { CopyIcon, ExternalLink } from './icons';
 
 /** Where file references in an answer link to: the PR's code on GitHub. */
 export interface RepoLink {
   owner: string;
   repo: string;
   sha?: string;
+  /** Scrolls the PR tab's diff to the file; `url` is the fallback when the diff can't show it. */
+  reveal?: (target: FileTarget, url: string) => void;
 }
 
 // GitHub-flavored Markdown via react-markdown, which builds React elements and
@@ -18,12 +21,53 @@ export interface RepoLink {
 
 const FILE_REF = /^([\w@.\-/]+\.[A-Za-z0-9]+)(?::(\d+)(?:[-–](\d+))?)?$/;
 
-function fileUrl(link: RepoLink, ref: string): string | null {
-  const m = ref.match(FILE_REF);
-  if (!m || !link.sha || (!m[2] && !m[1].includes('/'))) return null;
+/** "src/a.ts:12-14" as a file and lines, or null when it doesn't look like a file reference. */
+export function fileTarget(ref: string): FileTarget | null {
+  const m = ref.trim().match(FILE_REF);
+  if (!m || (!m[2] && !m[1].includes('/'))) return null;
   const [, path, start, end] = m;
-  const lines = start ? `#L${start}${end ? `-L${end}` : ''}` : '';
-  return `https://github.com/${link.owner}/${link.repo}/blob/${link.sha}/${path.replace(/^\.?\//, '')}${lines}`;
+  return { path: path.replace(/^\.?\//, ''), ...(start && { startLine: Number(start) }), ...(end && { endLine: Number(end) }) };
+}
+
+export function fileUrl(link: RepoLink, target: FileTarget): string | null {
+  if (!link.sha) return null;
+  const { path, startLine, endLine } = target;
+  const lines = startLine ? `#L${startLine}${endLine ? `-L${endLine}` : ''}` : '';
+  return `https://github.com/${link.owner}/${link.repo}/blob/${link.sha}/${path}${lines}`;
+}
+
+const NEW_TAB_CLICK = /Mac/.test(navigator.platform) ? '⌘-click' : 'Ctrl-click';
+
+/** Plain clicks scroll the diff; modified and middle clicks keep the browser's new-tab behaviour. */
+export function revealOnClick(link: RepoLink, target: FileTarget, url: string) {
+  return (e: MouseEvent) => {
+    if (!link.reveal || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    link.reveal(target, url);
+  };
+}
+
+/** A file reference: the name scrolls the diff to it, the arrow opens it in a new tab. */
+function FileRef({ link, target, url, children }: { link: RepoLink; target: FileTarget; url: string; children: ReactNode }) {
+  return (
+    <span className="file-ref-wrap">
+      <a
+        className="file-ref"
+        href={url}
+        target="_blank"
+        rel="noreferrer"
+        title={link.reveal ? `Show in the diff · ${NEW_TAB_CLICK} opens a new tab` : undefined}
+        onClick={revealOnClick(link, target, url)}
+      >
+        {children}
+      </a>
+      {link.reveal && (
+        <a className="file-ref-out" href={url} target="_blank" rel="noreferrer" title="Open in a new tab" aria-label={`Open ${target.path} in a new tab`}>
+          <ExternalLink size={12} />
+        </a>
+      )}
+    </span>
+  );
 }
 
 function CodeBlock({ info, code }: { info: string; code: string }) {
@@ -75,11 +119,12 @@ function components(link: RepoLink): Components {
     pre: FencedCode,
     code: ({ children }) => {
       const text = String(children ?? '');
-      const url = fileUrl(link, text);
-      return url ? (
-        <a className="file-ref" href={url} target="_blank" rel="noreferrer">
+      const target = fileTarget(text);
+      const url = target && fileUrl(link, target);
+      return target && url ? (
+        <FileRef link={link} target={target} url={url}>
           {text}
-        </a>
+        </FileRef>
       ) : (
         <code>{children}</code>
       );
@@ -107,7 +152,7 @@ function components(link: RepoLink): Components {
 const PLUGINS = [remarkGfm];
 
 export function Markdown({ text, link, streaming }: { text: string; link: RepoLink; streaming?: boolean }) {
-  const mapped = useMemo(() => components(link), [link.owner, link.repo, link.sha]);
+  const mapped = useMemo(() => components(link), [link.owner, link.repo, link.sha, link.reveal]);
   return (
     <div className={`markdown${streaming ? ' streaming' : ''}`}>
       <ReactMarkdown remarkPlugins={PLUGINS} components={mapped}>

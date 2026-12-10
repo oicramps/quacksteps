@@ -1,4 +1,5 @@
-import type { AskRequest, AgentId, CodeSelection, ExtensionMessage, HistoryTurn, PrRef, WorkspacePrTarget } from '@quacksteps/shared';
+import type { AskRequest, AskTask, AgentId, CodeSelection, ExtensionMessage, HistoryTurn, PrRef, WorkspacePrTarget } from '@quacksteps/shared';
+import { ASK_TASKS } from '@quacksteps/shared';
 
 const OWNER = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 const REPO = /^[A-Za-z0-9._-]{1,100}$/;
@@ -138,7 +139,7 @@ export function validateMessage(raw: unknown): ExtensionMessage {
       if (typeof a.question !== 'string' || !a.question.trim() || a.question.length > 20_000) fail('invalid question');
       if (a.sessionId !== null && (typeof a.sessionId !== 'string' || !SESSION.test(a.sessionId))) fail('invalid sessionId');
       if (!Array.isArray(a.selections) || a.selections.length > 20) fail('invalid selections');
-      if (a.task !== undefined && a.task !== 'explain_ci') fail('invalid task');
+      if (a.task !== undefined && !ASK_TASKS.includes(a.task as AskTask)) fail('invalid task');
       return {
         type: 'ask',
         requestId: m.requestId,

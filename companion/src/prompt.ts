@@ -1,4 +1,4 @@
-import type { CodeSelection, HistoryTurn } from '@quacksteps/shared';
+import type { AskTask, CodeSelection, HistoryTurn } from '@quacksteps/shared';
 import { redactSecrets } from './checks.ts';
 
 export interface PromptInput {
@@ -15,6 +15,7 @@ export interface PromptInput {
   question: string;
   guidelines?: string;
   history?: HistoryTurn[];
+  task?: AskTask;
 }
 
 const RULES = [
@@ -30,6 +31,19 @@ const RULES = [
   'Prefer terse bullets or fragments over paragraphs. No headers unless the answer has several distinct parts.',
   "If the reviewer asks for an alternative, a fix, a refactor, a rewrite or 'how should this look', respond primarily with code: one fenced code block with a language tag containing the proposed replacement for the selected code, followed by at most 1-3 short bullets on what changed and why. Do not describe the code in prose instead of writing it.",
 ];
+
+/** Answer shape for the "Which files matter?" button; the panel turns each item into a link to the file. */
+const IMPORTANT_FILES_RULES = [
+  'The reviewer wants to know which changed files deserve their attention first. Rank the files in this diff by how much they matter for reviewing it: core logic, behaviour changes, security, data and public API first.',
+  'Leave out files a reviewer can skim: lockfiles, generated code, snapshots, formatting-only changes and plain renames.',
+  'List every file that needs a careful read, and only those: let the PR decide how many. A small PR may have one; a large one may have a dozen. Only list files changed in this diff.',
+  'Answer with a numbered markdown list and nothing before or after it. Each item is exactly: the repo-relative path in backticks, optionally with `:line` pointing at the hunk that matters most, then " — " and one short sentence (under 20 words) on why it matters.',
+  'Example item: 1. `src/auth/permissions.ts:42` — Adds the billing:delete permission every invoice route now checks.',
+];
+
+function taskBlock(task?: AskTask): string | null {
+  return task === 'important_files' ? `# Answer format\n\n${IMPORTANT_FILES_RULES.map((r) => `- ${r}`).join('\n')}` : null;
+}
 
 const CLOSING = 'Be terse and technical: lead with the answer, no filler, no summary; reply with code if the question asks for an alternative.';
 
@@ -64,6 +78,8 @@ export function buildPrompt(input: PromptInput): string {
   parts.push(`# Context\n\n${selectionBlock(input.selections)}`);
   if (input.history?.length) parts.push(historyBlock(input.history));
   parts.push(`# Question\n\n${input.question.trim()}`);
+  const format = taskBlock(input.task);
+  if (format) parts.push(format);
   parts.push(CLOSING);
   return parts.join('\n\n');
 }
@@ -126,13 +142,15 @@ export function buildCiPrompt(input: PromptInput & { checks: CiPromptCheck[]; lo
 }
 
 /** Follow-ups resume the agent session, which already has the PR context. */
-export function buildFollowUp(selections: CodeSelection[], question: string): string {
+export function buildFollowUp(selections: CodeSelection[], question: string, task?: AskTask): string {
   // Leading text also keeps a question like "-v?" from being read as a CLI flag.
   const parts = [
     'The reviewer has a follow-up question about the same pull request. Answer it in the context of this conversation: "here", "this" and "it" refer to the code and answers above.',
   ];
   if (selections.length) parts.push(selectionBlock(selections));
   parts.push(`# Question\n\n${question.trim()}`);
+  const format = taskBlock(task);
+  if (format) parts.push(format);
   parts.push('Reminder: read-only, search before claiming something is missing, cite code as `path:line`. Be brief and lead with the answer; plain technical English, no preamble, filler or closing summary; if asked for an alternative, reply with a code block.');
   return parts.join('\n\n');
 }

@@ -5,8 +5,13 @@ export type AgentState = 'ready' | 'not_logged_in' | 'not_installed';
 /** `thinking`: the agent is running and working on the answer, before any output. */
 export type ProgressStep = 'finding_repo' | 'fetching_pr' | 'preparing_worktree' | 'fetching_ci' | 'starting_agent' | 'thinking';
 
-/** Set on an ask that should explain failing checks instead of answering free text. */
-export type AskTask = 'explain_ci';
+/**
+ * Set on an ask started from a button rather than typed: `explain_ci` explains failing
+ * checks, `important_files` ranks the files a reviewer should read first.
+ */
+export type AskTask = 'explain_ci' | 'important_files';
+
+export const ASK_TASKS: readonly AskTask[] = ['explain_ci', 'important_files'];
 
 export type ErrorCode =
   | 'bad_request'

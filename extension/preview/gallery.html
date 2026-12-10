@@ -15,7 +15,7 @@
     <div class="grid" id="grid"></div>
     <script type="module">
       const theme = new URLSearchParams(location.search).get('theme') ?? 'light';
-      const scenarios = ['no-pr', 'no-pr-setup', 'onboard', 'onboard-none', 'pick-empty', 'pick-blocked', 'settings', 'settings-problem', 'no-pr-blocked', 'no-pr-offline', 'loading', 'empty', 'pr-no-clone', 'clone-failed', 'empty-ci', 'explain-ci', 'selection', 'preparing', 'streaming', 'done', 'error', 'repo-not-found', 'not-installed', 'agent-menu', 'model-menu', 'offline', 'outdated', 'stale', 'draft', 'posted', 'error-timeout', 'switch'];
+      const scenarios = ['no-pr', 'no-pr-setup', 'onboard', 'onboard-none', 'pick-empty', 'pick-blocked', 'settings', 'settings-problem', 'no-pr-blocked', 'no-pr-offline', 'loading', 'empty', 'pr-no-clone', 'clone-failed', 'empty-ci', 'explain-ci', 'important-files', 'selection', 'preparing', 'streaming', 'working', 'worked', 'done', 'error', 'repo-not-found', 'not-installed', 'agent-menu', 'model-menu', 'offline', 'outdated', 'stale', 'draft', 'posted', 'error-timeout', 'switch'];
       for (const s of scenarios) {
         const fig = document.createElement('figure');
         fig.innerHTML = `<figcaption>${s}</figcaption><iframe src="./index.html?scenario=${s}&theme=${theme}"></iframe>`;
