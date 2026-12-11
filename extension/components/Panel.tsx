@@ -25,6 +25,7 @@ import { Footprints, LiveTrail, TrailRecap } from './ActivityTrail';
 import { DuckError, DuckSuccess, QuackstepsLogo, StatusIcon } from './brand';
 import { CommandBlock, FixSteps } from './FixSteps';
 import { ArrowUp, ChevronRight, Circle, Close, CollapsePanel, FileIcon, Gear, Plus, Retry, Search, StopSquare, Terminal, Warning } from './icons';
+import { hasUpdate, useUpdates } from './Updates';
 import { type CloneState, ClonedIntro, type FolderActions, Onboarding, type PickHandler, RepoMissing, type SavePatch, SettingsView } from './Setup';
 import type { RepoLink } from './Markdown';
 import { type Phase, ROTATE_MS, messagesFor, nextMessage, pickPhase } from './thinking';
@@ -320,6 +321,11 @@ export function Panel({ page, client }: { page: PanelPage; client: CompanionClie
       }
     });
   }, [client, checkStatus]);
+
+  const updates = useUpdates({
+    companionVersion: connection.state === 'connected' ? connection.version : undefined,
+    busy: Boolean(running) || clone?.status === 'running',
+  });
 
   const checkWorkspace = useCallback(() => {
     if (connection.state !== 'connected' || !connection.workspaceSupported) return;
@@ -755,7 +761,7 @@ export function Panel({ page, client }: { page: PanelPage; client: CompanionClie
     </>
   );
 
-  const gear = { on: settingsOpen, onClick: () => setSettingsOpen((o) => !o) };
+  const gear = { on: settingsOpen, badge: hasUpdate(updates), onClick: () => setSettingsOpen((o) => !o) };
 
   if (onboarding && !offline) {
     return (
@@ -791,6 +797,7 @@ export function Panel({ page, client }: { page: PanelPage; client: CompanionClie
           agent={agent}
           model={model}
           companionVersion={connection.state === 'connected' ? connection.version : undefined}
+          updates={updates}
           onSelectAgent={selectAgent}
           onSelectModel={selectModel}
           onClose={() => setSettingsOpen(false)}
@@ -842,8 +849,7 @@ export function Panel({ page, client }: { page: PanelPage; client: CompanionClie
             : { tone: 'ok', text: 'Ready' };
 
   const incompatible = connection.state === 'connected' && connection.protocol !== PROTOCOL_VERSION;
-  const outdated =
-    connection.state === 'connected' && !incompatible && !updateDismissed && isOlderVersion(connection.version, QUACK_VERSION);
+  const outdated = connection.state === 'connected' && !incompatible && !updateDismissed && updates.companionOutdated;
   const canAttach = page.lastSelection && !chips.some((c) => sameSelection(c, page.lastSelection!));
   const canAsk = !!question.trim() && (loading || agentStatus?.state === 'ready') && !running;
   const empty = !thread?.turns.length;
@@ -1039,7 +1045,7 @@ function PanelHeader({
   status: { tone: Tone; text: string };
   running: boolean;
   /** The Settings toggle. Absent while offline. */
-  gear?: { on: boolean; onClick: () => void };
+  gear?: { on: boolean; badge?: boolean; onClick: () => void };
   /** First-time setup: no pickers, no gear. */
   setup?: boolean;
 }) {
@@ -1068,10 +1074,11 @@ function PanelHeader({
             className={`ghost icon-only gear ${gear.on ? 'on' : ''}`}
             aria-label={gear.on ? 'Close settings' : 'Settings'}
             aria-pressed={gear.on}
-            title="Settings"
+            title={gear.badge ? 'Settings · update available' : 'Settings'}
             onClick={gear.onClick}
           >
             <Gear size={16} />
+            {gear.badge && !gear.on && <span className="gear-badge" aria-hidden="true" />}
           </button>
         )}
         <button

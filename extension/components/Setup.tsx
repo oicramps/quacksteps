@@ -1,8 +1,9 @@
 import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
 import type { AgentId, AgentStatus, FolderPickedResponse, FolderProbe, Housekeeping, RootCheck, WorkspaceSaveRequest, WorkspaceStatus } from '@quacksteps/shared';
 import { StatusDot, agentNeedsUpdate, agentStateLabel, modelLabel } from './AgentPicker';
-import { QuackstepsLogo, StatusIcon } from './brand';
+import { StatusIcon } from './brand';
 import { CommandBlock, FixSteps } from './FixSteps';
+import { type Updates, UpdatesSection } from './Updates';
 import { ChevronRight, Close, Folder, Retry } from './icons';
 
 export type SavePatch = Omit<WorkspaceSaveRequest, 'type' | 'requestId' | 'pr'>;
@@ -714,6 +715,7 @@ export function SettingsView({
   agent,
   model,
   companionVersion,
+  updates,
   onSelectAgent,
   onSelectModel,
   onClose,
@@ -723,6 +725,7 @@ export function SettingsView({
   agent: AgentId;
   model: string;
   companionVersion?: string;
+  updates: Updates;
   onSelectAgent: (id: AgentId) => void;
   onSelectModel: (model: string) => void;
   onClose: () => void;
@@ -889,24 +892,7 @@ export function SettingsView({
         </section>
       )}
 
-      {companionVersion && (
-        <section className="settings-section" aria-labelledby="set-companion">
-          <h2 id="set-companion">Companion</h2>
-          <div className="companion-card">
-            <span className="companion-mark">
-              <QuackstepsLogo size={20} />
-              <StatusDot tone="ok" />
-            </span>
-            <span className="companion-text">
-              <strong>Connected</strong>
-              <span className="muted">The small app on this computer that runs your agents and keeps the review copies.</span>
-            </span>
-            <span className="companion-version" title={`Companion version ${companionVersion}`}>
-              v{companionVersion}
-            </span>
-          </div>
-        </section>
-      )}
+      {companionVersion && <UpdatesSection updates={updates} companionVersion={companionVersion} />}
     </main>
   );
 }
