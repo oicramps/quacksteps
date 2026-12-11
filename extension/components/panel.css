@@ -3066,59 +3066,157 @@ details.settings-section[open] > summary svg {
   align-items: center;
   gap: 6px;
 }
-.companion-card {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px;
-  border: 1px solid var(--quack-border-soft);
-  border-radius: 10px;
-  background: var(--quack-surface);
-}
-.companion-mark {
-  position: relative;
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  background: var(--quack-bg);
-  box-shadow: inset 0 0 0 1px var(--quack-border-soft);
-}
-.companion-mark .dot {
-  position: absolute;
-  right: -2px;
-  bottom: -2px;
-  width: 10px;
-  height: 10px;
-  box-shadow: 0 0 0 2px var(--quack-surface);
-}
-.companion-text {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  font-size: 13px;
-  line-height: 18px;
-}
-.companion-text .muted {
-  font-size: 12px;
-  line-height: 16px;
-}
-.companion-version {
-  flex: none;
-  padding: 0 7px;
-  border-radius: 999px;
-  box-shadow: inset 0 0 0 1px var(--quack-border);
-  font: 500 11px/20px var(--mono);
-  color: var(--quack-text-muted);
-}
 .list-row.choice input[type='radio'] {
   width: 16px;
   height: 16px;
   padding: 0;
   border: 0;
   box-shadow: none;
+}
+
+button.gear {
+  position: relative;
+}
+.gear-badge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--quack-orange);
+  box-shadow: 0 0 0 2px var(--quack-bg);
+}
+/* Settings → Updates */
+.updates-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.updates-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.updates-title p {
+  margin: 0;
+}
+.updates-check {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.updates-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--quack-border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.update-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+}
+.update-row + .update-row {
+  border-top: 1px solid var(--quack-border-soft);
+}
+.update-row-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+}
+.update-icon {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: var(--quack-surface);
+  color: var(--quack-text-muted);
+}
+.update-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.update-text strong {
+  font-size: 13px;
+  line-height: 18px;
+}
+.update-text .muted {
+  font-size: 12px;
+  line-height: 16px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.update-pill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  background: var(--quack-surface);
+  color: var(--quack-text-muted);
+}
+.update-pill .dot {
+  width: 6px;
+  height: 6px;
+}
+.update-pill.ok {
+  background: var(--quack-success-bg);
+  color: var(--quack-success);
+}
+.update-pill.warn {
+  background: var(--quack-warn-bg);
+  color: var(--quack-warn);
+}
+.update-pill.err {
+  background: var(--quack-danger-bg);
+  color: var(--quack-danger);
+}
+.update-action {
+  flex: none;
+  height: 30px;
+  padding: 0 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.update-note {
+  margin: 0;
+  padding-left: 38px;
+  font-size: 12px;
+  line-height: 16px;
+}
+.update-note.err {
+  color: var(--quack-danger);
+}
+.update-note.warn {
+  color: var(--quack-warn);
+}
+.update-command {
+  padding-left: 38px;
+}
+.update-command .command {
+  margin: 0;
 }

@@ -5,7 +5,7 @@ import '../components/panel.css';
 import { Panel } from '../components/Panel';
 import type { CompanionClient } from '../lib/client';
 import type { PanelPage } from '../lib/page';
-import { seedStorage } from './mockBrowser';
+import { fakeRuntime, seedStorage } from './mockBrowser';
 
 const params = new URLSearchParams(location.search);
 const scenario = params.get('scenario') ?? 'done';
@@ -211,7 +211,15 @@ const scripts: Record<string, Script> = {
 };
 for (const s of AFTER_DONE) scripts[s] = scripts.done;
 
+const bumpVersion = (v: string) => v.replace(/(\d+)$/, (n) => String(Number(n) + 1));
+const NEXT_VERSION = bumpVersion(QUACK_VERSION);
+// updates-* scenarios: what Chrome reports.
+fakeRuntime.version = QUACK_VERSION;
+fakeRuntime.unpacked = scenario === 'updates-unpacked';
+if (['updates-available', 'updates-waiting'].includes(scenario)) fakeRuntime.check = { status: 'update_available', version: NEXT_VERSION };
+
 class FakeClient {
+  private companionVersion = scenario === 'outdated' || scenario === 'updates-old' ? '0.1.0' : QUACK_VERSION;
   private cancels = new Map<string, () => void>();
   private disconnect = new Set<(error: string, ids: string[]) => void>();
   private workspace: WorkspaceStatus =
@@ -292,7 +300,7 @@ class FakeClient {
         listener?.({
           type: 'status',
           requestId: message.requestId,
-          version: scenario === 'outdated' ? '0.1.0' : QUACK_VERSION,
+          version: this.companionVersion,
           protocol: PROTOCOL_VERSION,
           capabilities: { workspace: true, pickFolder: true, clone: true },
           agents: list,
@@ -460,6 +468,12 @@ async function type(text: string, send: boolean) {
     await wait(50);
     click('Claude Code');
     await type('And are the tests covering it?', true);
+  }
+  if (scenario.startsWith('updates')) {
+    await wait(100);
+    document.querySelector<HTMLButtonElement>('[aria-label="Settings"]')?.click();
+    await wait(300);
+    document.querySelector('.updates')?.scrollIntoView();
   }
   if (scenario === 'settings' || scenario === 'settings-problem') {
     await wait(100);

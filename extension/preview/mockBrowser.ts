@@ -1,11 +1,31 @@
 // Just the parts of the extension API the panel touches.
 const store: Record<string, unknown> = {};
 
+/** What the preview pretends Chrome reports about the extension. */
+export const fakeRuntime = {
+  version: '0.0.0',
+  unpacked: false,
+  check: { status: 'no_update', version: '' } as { status: 'no_update' | 'update_available' | 'throttled'; version: string },
+};
+
 export function seedStorage(values: Record<string, unknown>) {
   Object.assign(store, values);
 }
 
 export const browser = {
+  runtime: {
+    getManifest() {
+      return { version: fakeRuntime.version, ...(!fakeRuntime.unpacked && { update_url: 'https://clients2.google.com/service/update2/crx' }) };
+    },
+    async requestUpdateCheck() {
+      await new Promise((r) => setTimeout(r, 600));
+      return fakeRuntime.check;
+    },
+    reload() {
+      console.log('runtime.reload');
+      document.body.innerHTML = '<p style="font: 14px sans-serif; padding: 24px">The extension restarted.</p>';
+    },
+  },
   storage: {
     local: {
       async get(key: string) {
