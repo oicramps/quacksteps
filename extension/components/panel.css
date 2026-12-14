@@ -3004,6 +3004,11 @@ button.attention > span {
   font-size: 14px;
   font-weight: 600;
 }
+.settings-foot a {
+  color: var(--quack-link);
+  font-weight: 500;
+  text-underline-offset: 2px;
+}
 details.settings-section > summary {
   display: flex;
   align-items: center;
