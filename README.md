@@ -4,9 +4,11 @@
 [![Chrome Web Store rating](https://img.shields.io/chrome-web-store/rating/hkdgklakkcffcmegdagdoigpaefhlipj)](https://chromewebstore.google.com/detail/quacksteps/hkdgklakkcffcmegdagdoigpaefhlipj/reviews?utm_source=github&utm_medium=readme-badge)
 [![npm](https://img.shields.io/npm/v/quack-companion?label=quack-companion)](https://www.npmjs.com/package/quack-companion)
 
-**AI code review for GitHub pull requests, on your own machine.** Ask your local **Claude Code** or **Cursor** about any GitHub pull request with full repository context—without stashing local work or switching branches.
+**Ask your own Claude Code or Cursor about the pull request you're reading.**
 
-Quacksteps pairs a Chrome, Edge, and Brave side-panel extension with a lightweight local companion ([`quack-companion`](https://www.npmjs.com/package/quack-companion)). When you ask a question on a PR, the companion fetches the PR commit into a separate, detached git worktree and runs your local AI CLI there in read-only mode.
+Reviewing a PR and wondering where else that function is called, or whether a config change breaks something? Open Quacksteps next to the diff and ask. Your agent looks at the whole repository, not just the lines that changed, and your own branch and uncommitted work stay exactly where they were.
+
+It's two pieces: a side-panel extension for Chrome, Edge and Brave, and a small helper on your machine ([`quack-companion`](https://www.npmjs.com/package/quack-companion)). When you ask, the helper fetches the PR into its own folder (a detached git worktree) and runs your agent there in read-only mode.
 
 ```mermaid
 flowchart LR
@@ -124,4 +126,5 @@ To load your local build in Chrome, Edge, or Brave: open `chrome://extensions` (
 ## Further Reading
 
 - **[Architecture](docs/architecture.md)** — Message protocol, worktree locking, agent adapters, and security boundaries.
+- **[Store Listing](docs/store-listing.md)** — Title, summary and description for the Chrome Web Store and Edge Add-ons.
 - **[Release Guide & Privacy Policy](docs/release.md)** — CI/CD workflows, Trusted Publishing, Chrome Web Store reference, and privacy policy.

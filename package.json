@@ -2,7 +2,7 @@
   "name": "quacksteps",
   "version": "0.2.0",
   "private": true,
-  "description": "Ask Claude Code or Cursor about a GitHub PR's code from the PR page, without checking it out.",
+  "description": "Reviewing a PR? Ask your own Claude Code or Cursor about it, next to the diff. It sees the whole repo, and your branch stays put.",
   "workspaces": [
     "shared",
     "companion",

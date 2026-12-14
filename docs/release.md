@@ -76,7 +76,7 @@ yarn workspace @quacksteps/extension icons     # Regenerates extension/public/ic
 
 ## Store Listing Reference
 
-- **Single purpose**: *Quacksteps lets you ask your own local AI agent about the code in a GitHub pull request you already have open, without checking that pull request out.*
+The listing's title, summary, detailed description and single-purpose statement are in **[store-listing.md](store-listing.md)**, ready to paste into the dashboard.
 
 | Permission | Justification |
 | --- | --- |

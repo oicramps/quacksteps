@@ -11,13 +11,14 @@ export default defineConfig({
   // Not a dot-folder, so the browser's Load unpacked dialog shows it.
   outDir: store ? 'dist/store' : 'dist',
   manifest: {
-    // The name is the store listing's title, so it carries the words people
-    // search for (75 characters at most). short_name is the brand on its own.
-    name: 'Quacksteps – Ask Claude Code & Cursor about GitHub PRs',
+    // The name is the store listing's title (75 characters at most), so it
+    // says what Quacksteps does in plain words. short_name is the brand alone.
+    // Store copy lives in docs/store-listing.md; keep the two in step.
+    name: "Quacksteps – Ask Claude Code or Cursor about the PR you're reading",
     short_name: 'Quacksteps',
     // The listing's summary and search snippet: 132 characters at most.
     description:
-      'AI code review for GitHub PRs: ask your local Claude Code or Cursor with full repo context. No stashing or switching branches.',
+      'Reviewing a PR? Ask your own Claude Code or Cursor about it, next to the diff. It sees the whole repo, and your branch stays put.',
     homepage_url: REPO_URL,
     version: QUACK_VERSION,
     ...(!store && { key: EXTENSION_PUBLIC_KEY }),
