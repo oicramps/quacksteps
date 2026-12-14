@@ -1,6 +1,8 @@
 # quack-companion
 
-Local native messaging host for **[Quacksteps](https://chromewebstore.google.com/detail/quacksteps/hkdgklakkcffcmegdagdoigpaefhlipj?utm_source=npm&utm_medium=readme)** — the Chrome, Edge, and Brave extension that lets you ask your local **Claude Code** or **Cursor** about any GitHub pull request with full repository context, without stashing work or switching branches.
+The small helper that runs on your machine for **[Quacksteps](https://chromewebstore.google.com/detail/quacksteps/hkdgklakkcffcmegdagdoigpaefhlipj?utm_source=npm&utm_medium=readme)**, the Chrome, Edge and Brave extension that lets you ask your own **Claude Code** or **Cursor** about the GitHub pull request you're reading.
+
+When you ask a question, the helper fetches the PR into its own folder and starts your agent there, so it can read the whole repository. Your own branch and uncommitted changes are never touched.
 
 - **Install Extension**: [Quacksteps on Chrome Web Store](https://chromewebstore.google.com/detail/quacksteps/hkdgklakkcffcmegdagdoigpaefhlipj?utm_source=npm&utm_medium=readme)
 - **Source & Docs**: [github.com/oicramps/quacksteps](https://github.com/oicramps/quacksteps)

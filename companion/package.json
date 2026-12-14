@@ -1,7 +1,7 @@
 {
   "name": "quack-companion",
   "version": "0.2.0",
-  "description": "Local companion for Quacksteps. Runs your own AI agent (Claude Code or Cursor) against a GitHub PR in an isolated worktree.",
+  "description": "The helper on your machine for Quacksteps: fetches a GitHub PR into its own folder so your Claude Code or Cursor can answer questions about it.",
   "license": "MIT",
   "type": "module",
   "repository": {
