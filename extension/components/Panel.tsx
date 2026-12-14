@@ -14,13 +14,14 @@ import type {
   ProgressStep,
   WorkspaceStatus,
 } from '@quacksteps/shared';
-import { INSTALL_COMMAND, PROTOCOL_VERSION, QUACK_VERSION, ciCommentText, isOlderVersion, parseCiReport } from '@quacksteps/shared';
+import { INSTALL_COMMAND, PROTOCOL_VERSION, QUACK_VERSION, answerProse, ciCommentText, isOlderVersion, parseCiReport, parseSuggestedChange } from '@quacksteps/shared';
 import { type CompanionClient, newRequestId } from '../lib/client';
 import { type FileTarget, prKey, selectionChip, selectionLabel } from '../lib/github';
 import type { PanelPage } from '../lib/page';
 import type { RevealResult, TabRequest } from '../lib/messages';
 import { AgentPicker, ModelPicker, StatusDot, agentLabel, agentNeedsUpdate, agentStateLabel, modelLabel } from './AgentPicker';
 import { AnswerBody } from './CiReport';
+import { SuggestedChangeCard } from './SuggestedChange';
 import { Footprints, LiveTrail, TrailRecap } from './ActivityTrail';
 import { DuckError, DuckSuccess, QuackstepsLogo, StatusIcon } from './brand';
 import { CommandBlock, FixSteps } from './FixSteps';
@@ -179,10 +180,10 @@ function historyOf(turns: Turn[]): HistoryTurn[] {
   return turns
     .filter((t) => t.status === 'done' && t.text.trim())
     .slice(-MAX_HISTORY)
-    .map((t) => ({
-      question: t.question,
-      answer: t.text.length > MAX_HISTORY_ANSWER ? `${t.text.slice(0, MAX_HISTORY_ANSWER)}\n[…]` : t.text,
-    }));
+    .map((t) => {
+      const answer = answerProse(t.text);
+      return { question: t.question, answer: answer.length > MAX_HISTORY_ANSWER ? `${answer.slice(0, MAX_HISTORY_ANSWER)}\n[…]` : answer };
+    });
 }
 
 type Tone = 'ok' | 'warn' | 'err' | 'idle' | 'busy';
@@ -942,6 +943,7 @@ export function Panel({ page, client }: { page: PanelPage; client: CompanionClie
                 checks={checks?.failing ?? []}
                 actions={turnActions}
                 latest={turn === lastTurn}
+                mine={!!pr.mine}
               />
             ))}
             {thread?.turns.length && !running ? (
@@ -1725,6 +1727,7 @@ const TurnView = memo(function TurnView({
   checks,
   actions,
   latest,
+  mine,
 }: {
   turn: Turn;
   prNumber: number;
@@ -1734,6 +1737,8 @@ const TurnView = memo(function TurnView({
   actions: TurnActions;
   /** The newest turn gets the primary action. */
   latest: boolean;
+  /** The reviewer opened this PR, so a suggested change's Copy prompt is the main action instead of Post as review comment. */
+  mine: boolean;
 }) {
   const onStop = actions.stop;
   const onRetry = () => actions.retry(turn);
@@ -1753,6 +1758,9 @@ const TurnView = memo(function TurnView({
   const error = turn.error;
   const cancelled = error?.code === 'cancelled';
   const sha = turn.headSha ?? turn.steps.find((s) => s.step === 'preparing_worktree')?.detail;
+  const change = turn.status === 'done' && turn.task !== 'important_files' ? parseSuggestedChange(turn.text).change : null;
+  // On their own PR a reviewer copies the prompt rather than commenting on it.
+  const changeLeads = latest && !!change && mine;
 
   useEffect(() => {
     if (!copied) return;
@@ -1841,7 +1849,7 @@ const TurnView = memo(function TurnView({
             />
           ) : (
             <div className="row answer-actions">
-              <button type="button" className={latest ? 'primary' : 'secondary'} onClick={() => setDrafting(true)}>
+              <button type="button" className={latest && !changeLeads ? 'primary' : 'secondary'} onClick={() => setDrafting(true)}>
                 Post as review comment
               </button>
               <button
@@ -1853,6 +1861,8 @@ const TurnView = memo(function TurnView({
               </button>
             </div>
           ))}
+
+          {change && <SuggestedChangeCard change={change} link={link} primary={changeLeads} />}
 
           {error && cancelled && (
             <div className="row">

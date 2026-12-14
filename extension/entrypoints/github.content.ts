@@ -16,7 +16,9 @@ import {
   readHashSelection,
   readHeadSha,
   readPrStats,
+  readPrAuthor,
   readPrTitle,
+  readViewerLogin,
   revealFile,
 } from '../lib/github';
 import type { RuntimeMessage, TabRequest } from '../lib/messages';
@@ -68,7 +70,10 @@ export default defineContentScript({
       const prChanged = pr?.number !== context.pr?.number || pr?.repo !== context.pr?.repo || pr?.owner !== context.pr?.owner;
       // GitHub re-renders parts of the page as lines are picked, so a read can
       // briefly miss the title or counts; keep what this PR already showed.
-      const fresh = pr && { ...pr, title: readPrTitle(), baseRef: readBaseRef(), headRef: readHeadRef(), latestSha: readHeadSha(), ...readPrStats() };
+      const author = readPrAuthor();
+      const viewer = readViewerLogin();
+      const mine = author && viewer ? author.toLowerCase() === viewer.toLowerCase() : undefined;
+      const fresh = pr && { ...pr, title: readPrTitle(), baseRef: readBaseRef(), headRef: readHeadRef(), latestSha: readHeadSha(), mine, ...readPrStats() };
       context = {
         pr: fresh && context.pr && !prChanged ? keepKnown(fresh, context.pr) : fresh,
         lastSelection: (pr && pickedLines()) || (prChanged ? null : context.lastSelection),

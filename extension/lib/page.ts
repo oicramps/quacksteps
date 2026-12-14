@@ -14,7 +14,7 @@ export interface PageContext {
    * headRef, latestSha and the stats are shown in the panel only; the companion
    * resolves the PR itself. latestSha is the head commit the page shows.
    */
-  pr: (PrRef & { headRef?: string; latestSha?: string } & PrStats) | null;
+  pr: (PrRef & { headRef?: string; latestSha?: string; /** The signed-in user opened this PR. */ mine?: boolean } & PrStats) | null;
   lastSelection: CodeSelection | null;
   theme: 'light' | 'dark';
 }

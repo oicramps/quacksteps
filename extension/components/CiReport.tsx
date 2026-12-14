@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { AskTask, CheckRun } from '@quacksteps/shared';
-import { type CiFinding, parseCiReport } from '@quacksteps/shared';
+import { type CiFinding, answerProse, parseCiReport } from '@quacksteps/shared';
 import { StatusIcon } from './brand';
 import { FileGuide } from './FileGuide';
 import { type RepoLink, Markdown } from './Markdown';
@@ -88,6 +88,8 @@ export function AnswerBody({
   task?: AskTask;
 }) {
   if (task === 'important_files') return <FileGuide text={text} link={link} streaming={streaming} />;
+  // A quack-change block is shown as its own card under the answer.
+  text = answerProse(text);
   const report = parseCiReport(text);
   if (!report.findings) {
     return <Markdown text={report.pending ? report.prose : text} link={link} streaming={streaming} />;

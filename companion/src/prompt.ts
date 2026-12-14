@@ -32,6 +32,16 @@ const RULES = [
   "If the reviewer asks for an alternative, a fix, a refactor, a rewrite or 'how should this look', respond primarily with code: one fenced code block with a language tag containing the proposed replacement for the selected code, followed by at most 1-3 short bullets on what changed and why. Do not describe the code in prose instead of writing it.",
 ];
 
+/**
+ * When the answer proposes a change, the panel turns this block into a
+ * "Suggested change" card with a prompt the reviewer can paste into any agent.
+ */
+const CHANGE_RULES = [
+  'When your answer proposes a concrete change to the code (a fix, a refactor, a missing test), end it with exactly one fenced code block tagged quack-change, and nothing after it. Leave the block out when you propose no change, or only describe what the code does.',
+  'The block holds one JSON object: {"files": [{"path": string, "startLine"?: number, "endLine"?: number}], "prompt": string}. files lists each file to change, repo-relative, with the lines that matter when you know them.',
+  'prompt is a self-contained instruction for a coding agent working in this repository, written like this: "In @src/a.ts around lines 42 - 58, <what to change and why>. <Any test to add or update>." Refer to files as @path. Two to five plain sentences, no markdown, no code fences, no mention of this conversation or of the reviewer.',
+];
+
 /** Answer shape for the "Which files matter?" button; the panel turns each item into a link to the file. */
 const IMPORTANT_FILES_RULES = [
   'The reviewer wants to know which changed files deserve their attention first. Rank the files in this diff by how much they matter for reviewing it: core logic, behaviour changes, security, data and public API first.',
@@ -41,8 +51,9 @@ const IMPORTANT_FILES_RULES = [
   'Example item: 1. `src/auth/permissions.ts:42` — Adds the billing:delete permission every invoice route now checks.',
 ];
 
-function taskBlock(task?: AskTask): string | null {
-  return task === 'important_files' ? `# Answer format\n\n${IMPORTANT_FILES_RULES.map((r) => `- ${r}`).join('\n')}` : null;
+function taskBlock(task?: AskTask): string {
+  const rules = task === 'important_files' ? IMPORTANT_FILES_RULES : CHANGE_RULES;
+  return `# Answer format\n\n${rules.map((r) => `- ${r}`).join('\n')}`;
 }
 
 const CLOSING = 'Be terse and technical: lead with the answer, no filler, no summary; reply with code if the question asks for an alternative.';
@@ -78,8 +89,7 @@ export function buildPrompt(input: PromptInput): string {
   parts.push(`# Context\n\n${selectionBlock(input.selections)}`);
   if (input.history?.length) parts.push(historyBlock(input.history));
   parts.push(`# Question\n\n${input.question.trim()}`);
-  const format = taskBlock(input.task);
-  if (format) parts.push(format);
+  parts.push(taskBlock(input.task));
   parts.push(CLOSING);
   return parts.join('\n\n');
 }
@@ -149,8 +159,7 @@ export function buildFollowUp(selections: CodeSelection[], question: string, tas
   ];
   if (selections.length) parts.push(selectionBlock(selections));
   parts.push(`# Question\n\n${question.trim()}`);
-  const format = taskBlock(task);
-  if (format) parts.push(format);
+  parts.push(taskBlock(task));
   parts.push('Reminder: read-only, search before claiming something is missing, cite code as `path:line`. Be brief and lead with the answer; plain technical English, no preamble, filler or closing summary; if asked for an alternative, reply with a code block.');
   return parts.join('\n\n');
 }
