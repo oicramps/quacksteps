@@ -13,7 +13,7 @@ The **title** and **summary** also live in the manifest (`name` and `description
 75 characters at most.
 
 ```
-Quacksteps – Ask Claude Code or Cursor about the PR you're reading
+Quacksteps – Ask Claude Code or Cursor about the GitHub PRs
 ```
 
 ## Summary
