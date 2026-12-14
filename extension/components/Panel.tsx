@@ -1737,7 +1737,7 @@ const TurnView = memo(function TurnView({
   actions: TurnActions;
   /** The newest turn gets the primary action. */
   latest: boolean;
-  /** The reviewer opened this PR: applying a suggested change leads over commenting. */
+  /** The reviewer opened this PR, so a suggested change's Copy prompt is the main action instead of Post as review comment. */
   mine: boolean;
 }) {
   const onStop = actions.stop;
@@ -1759,7 +1759,7 @@ const TurnView = memo(function TurnView({
   const cancelled = error?.code === 'cancelled';
   const sha = turn.headSha ?? turn.steps.find((s) => s.step === 'preparing_worktree')?.detail;
   const change = turn.status === 'done' && turn.task !== 'important_files' ? parseSuggestedChange(turn.text).change : null;
-  // On their own PR a reviewer applies the change rather than commenting on it.
+  // On their own PR a reviewer copies the prompt rather than commenting on it.
   const changeLeads = latest && !!change && mine;
 
   useEffect(() => {
