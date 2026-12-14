@@ -14,7 +14,7 @@ export default defineConfig({
     // The name is the store listing's title (75 characters at most), so it
     // says what Quacksteps does in plain words. short_name is the brand alone.
     // Store copy lives in docs/store-listing.md; keep the two in step.
-    name: "Quacksteps – Ask Claude Code or Cursor about the PR you're reading",
+    name: 'Quacksteps – Ask Claude Code or Cursor about the GitHub PRs',
     short_name: 'Quacksteps',
     // The listing's summary and search snippet: 132 characters at most.
     description:
