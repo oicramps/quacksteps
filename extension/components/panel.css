@@ -3220,3 +3220,112 @@ button.gear {
 .update-command .command {
   margin: 0;
 }
+
+/* Suggested change: the files an answer proposes to change and a prompt to apply it. */
+.change {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--quack-border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.change-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 12px;
+  background: var(--quack-surface);
+  border-bottom: 1px solid var(--quack-border-soft);
+}
+.change-head h3 {
+  font-size: 13px;
+  font-weight: 700;
+}
+.change-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: var(--quack-yellow);
+  color: var(--quack-ink);
+}
+.change-count {
+  margin-left: auto;
+}
+.change-files {
+  list-style: none;
+  margin: 0;
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.change-files li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 20px;
+  color: var(--quack-text-subtle);
+}
+a.change-path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--quack-text);
+  text-decoration: none;
+}
+a.change-path[href]:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.change-dir {
+  color: var(--quack-text-subtle);
+}
+.change-lines {
+  flex: none;
+  margin-left: auto;
+}
+.change-prompt {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 12px 12px;
+  border-top: 1px solid var(--quack-border-soft);
+  background: var(--quack-surface);
+}
+.change-prompt-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--quack-text-subtle);
+}
+.change-prompt pre {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--quack-text);
+}
+.change-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--quack-border-soft);
+}
+button.change-toggle {
+  margin-left: auto;
+  padding: 0 8px;
+}
+.change-head + .change-actions {
+  border-top: 0;
+}

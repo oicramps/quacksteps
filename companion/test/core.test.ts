@@ -11,7 +11,7 @@ import { hasConfigFile } from '../src/config.ts';
 import { contractHome } from '../src/paths.ts';
 import { findCloneWithDiagnostics, inspectWorkspace, linkClone, parseGitHubRemote, saveWorkspace } from '../src/repo.ts';
 import { fileAnchor } from '../src/selection.ts';
-import { ciCommentText, isOlderVersion, parseCiReport } from '@quacksteps/shared';
+import { answerProse, ciCommentText, isOlderVersion, parseCiReport, parseSuggestedChange } from '@quacksteps/shared';
 import { claudeGuardArgs, claudeRequiresUpdate } from '../src/adapters/claude.ts';
 import { cursorAcpArgs, cursorSandboxAdvertised } from '../src/adapters/cursor.ts';
 import { agentEnv } from '../src/exec.ts';
@@ -349,7 +349,7 @@ test('prompt contains the rules, diff, selection and question', () => {
   }
   assert.ok(!buildFollowUp([], '-v').startsWith('-'));
   assert.ok(!p.includes('Earlier in this conversation'));
-  assert.ok(!p.includes('# Answer format'));
+  assert.ok(p.includes('quack-change'));
 });
 
 test('the important-files task asks for a short ranked list of changed files', () => {
@@ -370,6 +370,7 @@ test('the important-files task asks for a short ranked list of changed files', (
   for (const p of [buildPrompt(input), buildFollowUp([], input.question, 'important_files')]) {
     for (const s of ['# Answer format', 'numbered markdown list', 'lockfiles', 'let the PR decide how many']) assert.ok(p.includes(s), s);
     assert.ok(!/at most \d+ files/.test(p));
+    assert.ok(!p.includes('quack-change'));
   }
 });
 
@@ -492,6 +493,22 @@ test('quack-ci blocks become findings, and broken JSON stays markdown', () => {
   assert.equal(parseCiReport('```quack-ci\n{not json}\n```').findings, null);
   assert.ok(ciCommentText(text).includes('Caused by this PR'));
   assert.ok(!ciCommentText(text).includes('quack-ci'));
+});
+
+test('quack-change blocks become a suggested change, and broken JSON stays markdown', () => {
+  const block = '```quack-change\n{"files":[{"path":"@src/a.ts","startLine":42,"endLine":58},{"path":"test/a.test.ts"},{"path":""}],"prompt":"In @src/a.ts around lines 42 - 58, resolve the path first."}\n```';
+  const text = `Resolve it with \`realpath\` first.\n\n${block}`;
+  const split = parseSuggestedChange(text);
+  assert.equal(split.prose, 'Resolve it with `realpath` first.');
+  assert.deepEqual(split.change?.files, [{ path: 'src/a.ts', startLine: 42, endLine: 58 }, { path: 'test/a.test.ts' }]);
+  assert.ok(split.change?.prompt.startsWith('In @src/a.ts'));
+  assert.equal(parseSuggestedChange('Fix it.\n\n```quack-change\n{"files":[').pending, true);
+  assert.equal(parseSuggestedChange('Fix it.\n\n```quack-change\n{"files":[').prose, 'Fix it.');
+  assert.equal(parseSuggestedChange('no block here').change, null);
+  assert.equal(parseSuggestedChange('```quack-change\n{not json}\n```').change, null);
+  assert.equal(parseSuggestedChange('```quack-change\n{"files":[]}\n```').change, null, 'a prompt is required');
+  assert.equal(answerProse(text), 'Resolve it with `realpath` first.');
+  assert.equal(ciCommentText(text), 'Resolve it with `realpath` first.');
 });
 
 test('close_session messages are validated', () => {

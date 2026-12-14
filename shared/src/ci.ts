@@ -16,6 +16,8 @@ export interface CiReport {
   pending: boolean;
 }
 
+import { answerProse } from './suggestion.ts';
+
 const OPEN = /```quack-ci\b[^\n]*\n/;
 const VERDICT_LABEL = { caused_by_pr: 'Caused by this PR', flaky: 'Looks flaky', unclear: 'Unclear' } as const;
 
@@ -76,7 +78,8 @@ export function parseCiReport(text: string): CiReport {
 }
 
 /** The answer as a review comment: cards become a list, and the JSON block is left out. */
-export function ciCommentText(text: string): string {
+export function ciCommentText(answer: string): string {
+  const text = answerProse(answer);
   const report = parseCiReport(text);
   if (!report.findings) return report.pending ? report.prose : text;
   const cards = report.findings.map((finding) => {

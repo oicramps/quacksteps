@@ -83,6 +83,23 @@ module.exports = { setGradleProperty };
 \`\`\`
 `;
 
+const CHANGE_ANSWER = `**Partly.** \`withReleaseOptimizations.js:15\` writes the Gradle flags again, so the two can disagree.
+
+- Drop the duplicate keys from \`app.config.ts:41\`.
+- Keep the plugin as the only writer.
+
+\`\`\`quack-change
+${JSON.stringify({
+  files: [
+    { path: 'mobile/app.config.ts', startLine: 38, endLine: 44 },
+    { path: 'mobile/plugins/withReleaseOptimizations.js', startLine: 15 },
+  ],
+  prompt:
+    'In @mobile/app.config.ts around lines 38 - 44, remove the android.enableMinifyInReleaseBuilds and org.gradle.caching keys: @mobile/plugins/withReleaseOptimizations.js already writes them during prebuild, so the two can disagree. Keep the plugin as the only writer and leave its values unchanged.',
+})}
+\`\`\`
+`;
+
 type Script = { at: number; msg: (requestId: string) => CompanionMessage | 'disconnect' }[];
 
 const progress = (step: ProgressStep, at: number, detail?: string) => ({
@@ -159,6 +176,7 @@ const scripts: Record<string, Script> = {
   thinking: [...PREP, progress('thinking', 1100)],
   streaming: [...PREP, ...TOOLS, ...chunks(ANSWER.slice(0, 260), 1600)],
   done: [...PREP, ...TOOLS, ...chunks(ANSWER, 1600), event({ type: 'done', sessionId: 's1', headSha: SHA, model: 'auto' }, 2400)],
+  suggestion: [...PREP, ...TOOLS, ...chunks(CHANGE_ANSWER, 1600), event({ type: 'done', sessionId: 's1', headSha: SHA, model: 'auto' }, 2400)],
   error: [
     ...PREP,
     ...TOOLS.slice(0, 2),
@@ -210,6 +228,8 @@ const scripts: Record<string, Script> = {
   ],
 };
 for (const s of AFTER_DONE) scripts[s] = scripts.done;
+scripts['suggestion-mine'] = scripts.suggestion;
+scripts['suggestion-prompt'] = scripts.suggestion;
 
 const bumpVersion = (v: string) => v.replace(/(\d+)$/, (n) => String(Number(n) + 1));
 const NEXT_VERSION = bumpVersion(QUACK_VERSION);
@@ -420,6 +440,7 @@ const page: PanelPage = {
           headRef: 'cursor/local-release-apk',
           headSha: SHA,
           latestSha: scenario === 'stale' ? NEWER_SHA : SHA,
+          mine: scenario === 'suggestion-mine' || scenario === 'suggestion-prompt',
           commits: 3,
           files: 3,
           additions: 25,
@@ -458,6 +479,10 @@ async function type(text: string, send: boolean) {
   const click = (text: string) =>
     [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim().startsWith(text))?.click();
   if (AFTER_DONE.includes(scenario)) await wait(2600);
+  if (scenario === 'suggestion-prompt') {
+    await wait(2600);
+    click('Show prompt');
+  }
   if (scenario === 'draft' || scenario === 'posted') click('Post as review comment');
   if (scenario === 'posted') {
     await wait(50);

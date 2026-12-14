@@ -19,6 +19,20 @@ export function readPrTitle(): string | undefined {
   return fromTitle || undefined;
 }
 
+/** The PR author's login, from the page title ("Title by author · Pull Request #14 · …") or the header. */
+export function readPrAuthor(): string | undefined {
+  const fromTitle = document.title.split(' · Pull Request #')[0]?.match(/ by ([A-Za-z0-9-]+(?:\[bot\])?)$/)?.[1];
+  const fromDom = document.querySelector('.gh-header-meta .author, [data-testid="author-link"]')?.textContent?.trim();
+  const login = fromTitle ?? fromDom;
+  return login && /^[A-Za-z0-9-]+(\[bot\])?$/.test(login) ? login : undefined;
+}
+
+/** The signed-in GitHub user, from the meta tag GitHub puts on every page. */
+export function readViewerLogin(): string | undefined {
+  const login = document.querySelector<HTMLMetaElement>('meta[name="user-login"]')?.content.trim();
+  return login || undefined;
+}
+
 export function readBaseRef(): string | undefined {
   return readRef('.base-ref, [class*="BaseRef"] a, .commit-ref.base-ref');
 }

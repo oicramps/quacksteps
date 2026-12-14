@@ -141,3 +141,9 @@ export const ImageIcon = (p: P) => (
     <path d="M2.5 11.5l3.5-3.5 2.5 2.5 2-2 3 3" />
   </Icon>
 );
+export const Pen = (p: P) => (
+  <Icon {...p}>
+    <path d="M10.75 2.75l2.5 2.5-7.5 7.5H3.25v-2.5z" />
+    <path d="M9 4.5l2.5 2.5" />
+  </Icon>
+);

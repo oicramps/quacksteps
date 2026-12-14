@@ -53,6 +53,7 @@ On macOS, install also compiles `~/.quack/bin/quack-menubar` when the Xcode Comm
 | **File links jump to the diff** | Any file link in an answer scrolls the PR page to that file (and line), switching to **Files changed** if needed. The arrow, or ⌘/Ctrl-click, opens a new tab instead. |
 | **Switch agents mid-thread** | Ask follow-ups in the same session, or switch between **Cursor** and **Claude Code** without losing earlier turns. |
 | **Draft review comments** | Turn any answer into an editable Markdown review comment and jump straight to the GitHub diff line. |
+| **Copy a fix prompt** | When an answer proposes a change, a **Suggested change** card lists the files it touches. **Copy prompt** copies a ready-to-paste instruction for Claude Code, Cursor or any agent; **Show prompt** shows it first. On your own PR it's the main action. |
 | **Commit sync detection** | Quacksteps tracks the exact commit SHA behind each answer and offers **Re-ask on latest** when new commits land. |
 | **Menu bar status (macOS)** | While the side panel is open, a duck in the menu bar shows Connected, or the pull request and step while an ask is running. **Open Log** opens the companion log. |
 
