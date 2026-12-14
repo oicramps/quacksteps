@@ -10,7 +10,15 @@ import { BIN_DIR, LOG_FILE } from './paths.ts';
 export interface MenuTask {
   label: string;
   step: string | null;
+  /** Fixes the task's row in the menu, so rows do not jump as steps change. */
+  startedAt: number;
   updatedAt: number;
+}
+
+/** One row in the menu's list of running asks. */
+export interface MenuAsk {
+  label: string;
+  step?: string;
 }
 
 /** Status written to the menu bar helper. Omitted fields stay hidden. */
@@ -18,7 +26,12 @@ export interface MenuStatus {
   title: string;
   subtitle?: string;
   count?: string;
+  /** Every running ask, newest first, when more than one is running. */
+  asks?: MenuAsk[];
 }
+
+/** Rows listed before the rest are folded into one "and N more" row. */
+export const MAX_MENU_ASKS = 8;
 
 export interface MenuBar {
   update(status: MenuStatus): void;
@@ -34,21 +47,31 @@ export interface MenuBarOptions {
 
 const noopMenuBar: MenuBar = { update() {}, stop() {} };
 
-/** Idle menu, or the newest ask plus a count when more than one is in flight. */
+/**
+ * Idle menu, or the most recently updated ask. When more than one is in
+ * flight it adds a count and a row per ask, newest started first.
+ */
 export function menuStatus(tasks: readonly MenuTask[]): MenuStatus {
   if (tasks.length === 0) return { title: 'Connected' };
   const latest = tasks.reduce((best, task) => (task.updatedAt >= best.updatedAt ? task : best));
   const status: MenuStatus = { title: latest.label };
   if (latest.step) status.subtitle = latest.step;
-  if (tasks.length > 1) status.count = `${tasks.length} requests`;
+  if (tasks.length > 1) {
+    status.count = `${tasks.length} requests`;
+    const rows = [...tasks].sort((a, b) => b.startedAt - a.startedAt);
+    const shown = rows.length > MAX_MENU_ASKS ? rows.slice(0, MAX_MENU_ASKS - 1) : rows;
+    status.asks = shown.map((task) => (task.step ? { label: task.label, step: task.step } : { label: task.label }));
+    if (shown.length < rows.length) status.asks.push({ label: `and ${rows.length - shown.length} more` });
+  }
   return status;
 }
 
 /** One JSON line for the helper. Idle is exactly `{"title":"Connected"}`. */
 export function encodeMenuStatus(status: MenuStatus): string {
-  const payload: { title: string; subtitle?: string; count?: string } = { title: status.title };
+  const payload: MenuStatus = { title: status.title };
   if (status.subtitle) payload.subtitle = status.subtitle;
   if (status.count) payload.count = status.count;
+  if (status.asks?.length) payload.asks = status.asks;
   return JSON.stringify(payload);
 }
 
@@ -58,7 +81,8 @@ export class MenuActivity {
   private seq = 0;
 
   begin(requestId: string, label: string): MenuStatus {
-    this.tasks.set(requestId, { label, step: null, updatedAt: ++this.seq });
+    const at = ++this.seq;
+    this.tasks.set(requestId, { label, step: null, startedAt: at, updatedAt: at });
     return this.current();
   }
 
