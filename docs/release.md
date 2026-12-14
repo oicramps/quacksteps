@@ -85,6 +85,20 @@ yarn workspace @quacksteps/extension icons     # Regenerates extension/public/ic
 | `storage` | Stores selected agent/model preferences and recently queried pull requests locally in `chrome.storage.local`. |
 | `https://github.com/*` | Reads PR metadata and selected diff lines from the active GitHub tab and renders the in-page Ask Quacksteps button. |
 
+### Tracking installs
+
+The store's analytics (Developer Dashboard → Analytics) count installs per `utm_source`. Every link to the listing carries one:
+
+| Where | `utm_source` | `utm_medium` |
+| --- | --- | --- |
+| Root README (install link, badges) | `github` | `readme`, `readme-badge` |
+| npm package page and companion README | `npm` | `package`, `readme` |
+| Rate link in the extension's Settings | `extension` | `settings` |
+
+Use a new `utm_source` for each new place you post a link (for example `reddit`, `hn`, `producthunt`), and add it here. `storeUrl()` in `shared/src/constants.ts` builds these links in code.
+
+Also turn on in the dashboard once: **Store listing → Google Analytics** (opt in), so the listing page's traffic and referrers show in GA4.
+
 ---
 
 ## Privacy Policy
@@ -95,4 +109,5 @@ Quacksteps consists of a browser extension and an open-source local companion pr
 - **Local processing**: The companion runs locally on your machine using your local git clone and, when inspecting failing checks, your authenticated GitHub CLI (`gh`). It invokes the local AI CLI you selected (Cursor or Claude Code) with your question and relevant repository context. Subsequent handling of that data is governed by the AI tool and account you configured.
 - **Menu bar**: On macOS, while the side panel is open, a menu bar icon shows the repository, pull request number, and current step only, on the local machine.
 - **No servers or telemetry**: Quacksteps operates no backend servers, requires no Quacksteps account, collects no analytics or usage telemetry, and does not sell, transmit, or share user data.
+- **Uninstall feedback**: After the extension is uninstalled, the browser opens an optional feedback form on GitHub with only the extension version filled in. Nothing is sent unless you choose to submit it, and submitting it posts a public GitHub issue under your account.
 - **Data removal**: Uninstalling the browser extension deletes all locally stored preferences. Running `npx quack-companion uninstall` removes the native messaging registration and `~/.quack/bin`. Running `npx quack-companion prune` (also applied when the companion starts) deletes `pr-<n>` review worktrees under `~/.quack/worktrees` that are older than `retentionDays` (default 7) and, if more than `maxWorktrees` (default 20) remain, the oldest past that cap.

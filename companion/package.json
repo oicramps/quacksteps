@@ -9,7 +9,7 @@
     "url": "git+https://github.com/oicramps/quacksteps.git",
     "directory": "companion"
   },
-  "homepage": "https://chromewebstore.google.com/detail/quacksteps/hkdgklakkcffcmegdagdoigpaefhlipj",
+  "homepage": "https://chromewebstore.google.com/detail/quacksteps/hkdgklakkcffcmegdagdoigpaefhlipj?utm_source=npm&utm_medium=package",
   "bugs": {
     "url": "https://github.com/oicramps/quacksteps/issues"
   },
@@ -21,7 +21,10 @@
     "code-review",
     "claude-code",
     "cursor",
-    "chrome-extension"
+    "chrome-extension",
+    "ai-code-review",
+    "native-messaging",
+    "git-worktree"
   ],
   "bin": {
     "quack-companion": "dist/quack-companion.cjs"

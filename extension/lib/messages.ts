@@ -25,6 +25,7 @@ export type { RevealResult };
 export type RuntimeMessage =
   | { kind: 'page-context'; context: PageContext }
   | { kind: 'attach'; tabId: number; selection: CodeSelection | null }
-  | { kind: 'panel-ready' }
+  /** A panel finished loading; the background answers with a selection waiting for its tab, if any. */
+  | { kind: 'panel-ready'; tabId: number }
   /** The in-page "Ask Quacksteps" button was clicked; opens the side panel with the selection. */
   | { kind: 'ask-selection'; selection: CodeSelection };

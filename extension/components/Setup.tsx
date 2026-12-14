@@ -1,5 +1,6 @@
 import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
 import type { AgentId, AgentStatus, FolderPickedResponse, FolderProbe, Housekeeping, RootCheck, WorkspaceSaveRequest, WorkspaceStatus } from '@quacksteps/shared';
+import { REPO_URL, storeUrl } from '@quacksteps/shared';
 import { StatusDot, agentNeedsUpdate, agentStateLabel, modelLabel } from './AgentPicker';
 import { StatusIcon } from './brand';
 import { CommandBlock, FixSteps } from './FixSteps';
@@ -893,6 +894,16 @@ export function SettingsView({
       )}
 
       {companionVersion && <UpdatesSection updates={updates} companionVersion={companionVersion} />}
+      <p className="muted small settings-foot">
+        Finding Quacksteps useful?{' '}
+        <a href={storeUrl('extension', 'settings', '/reviews')} target="_blank" rel="noreferrer">
+          Rate it on the Chrome Web Store
+        </a>{' '}
+        ·{' '}
+        <a href={`${REPO_URL}/issues`} target="_blank" rel="noreferrer">
+          Report a problem
+        </a>
+      </p>
     </main>
   );
 }

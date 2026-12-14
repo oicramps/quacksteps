@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { SwiftcMissingError, findSwiftc, install } from '../src/install.ts';
-import { MenuActivity, encodeMenuStatus, menuStatus, startMenuBar } from '../src/menubar.ts';
+import { MAX_MENU_ASKS, MenuActivity, encodeMenuStatus, menuStatus, startMenuBar } from '../src/menubar.ts';
 
 test('menu is Connected when nothing is running', () => {
   assert.deepEqual(menuStatus([]), { title: 'Connected' });
@@ -24,25 +24,56 @@ test('menu shows the pull request and step for one ask', () => {
   );
 });
 
-test('menu names the newest ask and a count when two are running', () => {
+test('menu lists every ask, newest started first, when two are running', () => {
   assert.deepEqual(
     menuStatus([
-      { label: 'acme/widgets#41', step: 'Fetching PR', updatedAt: 1 },
-      { label: 'acme/other#7', step: 'Thinking', updatedAt: 2 },
+      { label: 'acme/widgets#41', step: 'Fetching PR', startedAt: 1, updatedAt: 3 },
+      { label: 'acme/other#7', step: null, startedAt: 2, updatedAt: 2 },
     ]),
-    { title: 'acme/other#7', subtitle: 'Thinking', count: '2 requests' },
+    {
+      title: 'acme/widgets#41',
+      subtitle: 'Fetching PR',
+      count: '2 requests',
+      asks: [{ label: 'acme/other#7' }, { label: 'acme/widgets#41', step: 'Fetching PR' }],
+    },
   );
 
   const activity = new MenuActivity();
   activity.begin('old', 'acme/widgets#41');
   activity.progress('old', 'thinking');
   activity.begin('new', 'acme/other#7');
-  assert.deepEqual(activity.progress('new', 'fetching_pr'), {
+  const both = activity.progress('new', 'fetching_pr');
+  assert.deepEqual(both, {
     title: 'acme/other#7',
     subtitle: 'Fetching PR',
     count: '2 requests',
+    asks: [
+      { label: 'acme/other#7', step: 'Fetching PR' },
+      { label: 'acme/widgets#41', step: 'Thinking' },
+    ],
   });
-  assert.deepEqual(activity.end('new'), { title: 'acme/widgets#41', subtitle: 'Thinking' });
+  // A step change on the older ask moves the title, not the rows.
+  assert.deepEqual(activity.progress('old', 'preparing_worktree')?.asks?.map((a) => a.label), ['acme/other#7', 'acme/widgets#41']);
+  assert.equal(
+    encodeMenuStatus(both!),
+    '{"title":"acme/other#7","subtitle":"Fetching PR","count":"2 requests","asks":[{"label":"acme/other#7","step":"Fetching PR"},{"label":"acme/widgets#41","step":"Thinking"}]}',
+  );
+  // Back to one: no count and no list.
+  assert.equal(activity.end('new')?.asks, undefined);
+});
+
+test('menu folds asks past the limit into one row', () => {
+  const tasks = Array.from({ length: MAX_MENU_ASKS + 3 }, (_, i) => ({
+    label: `acme/repo#${i}`,
+    step: null,
+    startedAt: i,
+    updatedAt: i,
+  }));
+  const status = menuStatus(tasks);
+  assert.equal(status.count, `${MAX_MENU_ASKS + 3} requests`);
+  assert.equal(status.asks?.length, MAX_MENU_ASKS);
+  assert.equal(status.asks?.[0]?.label, `acme/repo#${MAX_MENU_ASKS + 2}`);
+  assert.deepEqual(status.asks?.at(-1), { label: 'and 4 more' });
 });
 
 test('finishing an ask returns the menu to Connected', () => {

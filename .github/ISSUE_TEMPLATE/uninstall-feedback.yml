@@ -1,0 +1,31 @@
+name: Uninstall feedback
+description: Tell us why you removed Quacksteps. Chrome opens this form after an uninstall.
+title: "Uninstall feedback"
+labels: ["uninstall-feedback"]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for trying Quacksteps. A sentence or two helps us fix what got in your way. Nothing is sent unless you submit this form.
+  - type: dropdown
+    id: reason
+    attributes:
+      label: Main reason
+      options:
+        - Setting up the companion was too hard
+        - It couldn't find my local clone
+        - Answers were slow or not useful
+        - I don't use Claude Code or Cursor
+        - I only needed it once
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Anything else?
+      description: Optional. What would have made you keep it?
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Filled in by the extension.

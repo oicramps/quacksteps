@@ -3,7 +3,9 @@ import Cocoa
 /// Menu bar status item for the Quacksteps companion.
 ///
 /// Stdin is newline-delimited JSON: `{"title":"Connected"}` or
-/// `{"title":"acme/widgets#41","subtitle":"Fetching PR","count":"2 requests"}`.
+/// `{"title":"acme/widgets#41","subtitle":"Fetching PR"}`. With more than one ask
+/// running it also carries `count` and `asks`, one row per ask, newest first:
+/// `{"title":…,"count":"2 requests","asks":[{"label":"acme/widgets#41","step":"Fetching PR"},{"label":"acme/api#7"}]}`.
 /// The process exits on stdin EOF or when its parent exits, so the icon cannot
 /// outlive the companion. The log path, when present, is argv[1] and is opened
 /// with NSWorkspace — never a shell.
@@ -12,6 +14,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
   private let countItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
   private let statusLine = NSMenuItem(title: "Connected", action: nil, keyEquivalent: "")
   private let subtitleItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+  private var askItems: [NSMenuItem] = []
   private let logPath: String?
   private var buffer = Data()
   private var stdinSource: DispatchSourceRead?
@@ -108,15 +111,39 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
     }
   }
 
+  private struct Ask: Decodable {
+    var label: String
+    var step: String?
+  }
+
   private struct Update: Decodable {
     var title: String
     var subtitle: String?
     var count: String?
+    var asks: [Ask]?
+  }
+
+  /// Replaces the ask rows under the count. With none, the single status line shows instead.
+  private func showAsks(_ asks: [Ask]) {
+    guard let menu = statusItem.menu else { return }
+    for item in askItems { menu.removeItem(item) }
+    askItems = []
+    var index = menu.index(of: countItem) + 1
+    for ask in asks.prefix(9) where !ask.label.isEmpty && ask.label.count <= 200 {
+      var title = ask.label
+      if let step = ask.step, !step.isEmpty, step.count <= 80 { title += " — \(step)" }
+      let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+      item.isEnabled = false
+      item.indentationLevel = 1
+      menu.insertItem(item, at: index)
+      askItems.append(item)
+      index += 1
+    }
   }
 
   private func apply(_ line: String) {
     let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmed.isEmpty, trimmed.count <= 4096, let data = trimmed.data(using: .utf8) else { return }
+    guard !trimmed.isEmpty, trimmed.count <= 8192, let data = trimmed.data(using: .utf8) else { return }
     guard let update = try? JSONDecoder().decode(Update.self, from: data) else { return }
     guard !update.title.isEmpty, update.title.count <= 200 else { return }
 
@@ -133,11 +160,16 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
     } else {
       subtitleItem.isHidden = true
     }
+    // Several asks: list them all under the count instead of only the newest.
+    showAsks(update.asks ?? [])
+    let listed = !askItems.isEmpty
+    statusLine.isHidden = listed
+    if listed { subtitleItem.isHidden = true }
 
     var parts: [String] = []
     if !countItem.isHidden { parts.append(countItem.title) }
     parts.append(update.title)
-    if !subtitleItem.isHidden { parts.append(subtitleItem.title) }
+    if let subtitle = update.subtitle, !subtitle.isEmpty, subtitle.count <= 80 { parts.append(subtitle) }
     statusItem.button?.toolTip = parts.joined(separator: " — ")
   }
 
