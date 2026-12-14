@@ -13,7 +13,10 @@ const samePr = (a: PrRef | null, b: PrRef | null) =>
 
 const systemTheme = (): 'light' | 'dark' => (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
 
-/** The side panel follows whichever tab is active in its window. */
+/** The tab this panel belongs to: the background opens each tab's panel with `?tabId=`. */
+const ownTabId = Number(new URLSearchParams(location.search).get('tabId')) || null;
+
+/** The side panel stays with the one tab it was opened for. */
 export function App() {
   const client = useMemo(() => new CompanionClient(), []);
   const [tabId, setTabId] = useState<number | null>(null);
@@ -50,21 +53,16 @@ export function App() {
     }
   }
 
-  async function loadActiveTab() {
-    const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
-    await loadTab(tab);
-  }
-
   useEffect(() => {
-    loadActiveTab();
+    if (ownTabId === null) return;
+    browser.tabs.get(ownTabId).then(loadTab, () => {});
 
     // Pick up a selection sent by the keyboard shortcut that opened this panel.
-    browser.runtime.sendMessage({ kind: 'panel-ready' } satisfies RuntimeMessage).then((pending) => {
+    browser.runtime.sendMessage({ kind: 'panel-ready', tabId: ownTabId } satisfies RuntimeMessage).then((pending) => {
       const p = pending as { tabId: number; selection: CodeSelection | null } | null;
       if (p) attach(p.selection);
     });
 
-    const onActivated = () => loadActiveTab();
     const onUpdated = (id: number, info: Browser.tabs.OnUpdatedInfo, tab: Browser.tabs.Tab) => {
       if (id !== tabIdRef.current || !(info.url || info.status === 'complete')) return;
       // Picking lines changes only the #hash; the content script reports that itself.
@@ -79,11 +77,9 @@ export function App() {
         attach(msg.selection);
       }
     };
-    browser.tabs.onActivated.addListener(onActivated);
     browser.tabs.onUpdated.addListener(onUpdated);
     browser.runtime.onMessage.addListener(onMessage);
     return () => {
-      browser.tabs.onActivated.removeListener(onActivated);
       browser.tabs.onUpdated.removeListener(onUpdated);
       browser.runtime.onMessage.removeListener(onMessage);
     };

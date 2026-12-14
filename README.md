@@ -1,6 +1,10 @@
 # Quacksteps
 
-Ask your local **Claude Code** or **Cursor** about any GitHub pull request with full repository context—without stashing local work or switching branches.
+[![Chrome Web Store users](https://img.shields.io/chrome-web-store/users/hkdgklakkcffcmegdagdoigpaefhlipj?label=users)](https://chromewebstore.google.com/detail/quacksteps/hkdgklakkcffcmegdagdoigpaefhlipj?utm_source=github&utm_medium=readme-badge)
+[![Chrome Web Store rating](https://img.shields.io/chrome-web-store/rating/hkdgklakkcffcmegdagdoigpaefhlipj)](https://chromewebstore.google.com/detail/quacksteps/hkdgklakkcffcmegdagdoigpaefhlipj/reviews?utm_source=github&utm_medium=readme-badge)
+[![npm](https://img.shields.io/npm/v/quack-companion?label=quack-companion)](https://www.npmjs.com/package/quack-companion)
+
+**AI code review for GitHub pull requests, on your own machine.** Ask your local **Claude Code** or **Cursor** about any GitHub pull request with full repository context—without stashing local work or switching branches.
 
 Quacksteps pairs a Chrome, Edge, and Brave side-panel extension with a lightweight local companion ([`quack-companion`](https://www.npmjs.com/package/quack-companion)). When you ask a question on a PR, the companion fetches the PR commit into a separate, detached git worktree and runs your local AI CLI there in read-only mode.
 
@@ -25,7 +29,7 @@ flowchart LR
 - *(Optional)* **GitHub CLI** (`gh`), signed in, to enable **Check CI** failure triage
 
 ### 1. Install the Extension
-Install **[Quacksteps from the Chrome Web Store](https://chromewebstore.google.com/detail/quacksteps/hkdgklakkcffcmegdagdoigpaefhlipj)** in Chrome, Edge, or Brave. Brave uses that same listing.
+Install **[Quacksteps from the Chrome Web Store](https://chromewebstore.google.com/detail/quacksteps/hkdgklakkcffcmegdagdoigpaefhlipj?utm_source=github&utm_medium=readme)** in Chrome, Edge, or Brave. Brave uses that same listing.
 
 ### 2. Register the Local Companion
 Run once in your terminal (registers Chrome, Edge, Brave, and Chromium, including Brave Beta, Dev, and Nightly):

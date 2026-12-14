@@ -31,7 +31,24 @@ export const AGENT_TIMEOUT_MS = 5 * 60 * 1000;
 /** Public GitHub repository whose Releases serve `install.sh` and `quack-companion.cjs`. */
 export const COMPANION_REPO = 'oicramps/quacksteps';
 
+export const REPO_URL = `https://github.com/${COMPANION_REPO}`;
+
 export const CHROME_STORE_URL = `https://chromewebstore.google.com/detail/quacksteps/${STORE_EXTENSION_ID}`;
+
+/**
+ * The store listing, tagged with where the link sits. The store's own stats
+ * count installs per utm_source, so each place that links to it gets its own.
+ */
+export const storeUrl = (source: string, medium = 'referral', path = '') =>
+  `${CHROME_STORE_URL}${path}?utm_source=${encodeURIComponent(source)}&utm_medium=${encodeURIComponent(medium)}`;
+
+/**
+ * Opened by Chrome after an uninstall: GitHub's issue form for uninstall
+ * feedback, with only the version filled in. Nothing is sent unless the person
+ * chooses to submit the form.
+ */
+export const uninstallFeedbackUrl = (version: string) =>
+  `${REPO_URL}/issues/new?template=uninstall-feedback.yml&labels=uninstall-feedback&version=${encodeURIComponent(version)}`;
 
 export const INSTALL_COMMAND = 'npx quack-companion@latest install';
 
