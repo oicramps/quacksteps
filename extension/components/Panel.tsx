@@ -1759,8 +1759,10 @@ const TurnView = memo(function TurnView({
   const cancelled = error?.code === 'cancelled';
   const sha = turn.headSha ?? turn.steps.find((s) => s.step === 'preparing_worktree')?.detail;
   const change = turn.status === 'done' && turn.task !== 'important_files' ? parseSuggestedChange(turn.text).change : null;
-  // On their own PR a reviewer copies the prompt rather than commenting on it.
-  const changeLeads = latest && !!change && mine;
+  // The Suggested change card shows only on the reviewer's own PR, where they make the change
+  // themselves; on someone else's PR, posting a review comment is the way to suggest it.
+  const ownChange = mine ? change : null;
+  const changeLeads = latest && !!ownChange;
 
   useEffect(() => {
     if (!copied) return;
@@ -1862,7 +1864,7 @@ const TurnView = memo(function TurnView({
             </div>
           ))}
 
-          {change && <SuggestedChangeCard change={change} link={link} primary={changeLeads} />}
+          {ownChange && <SuggestedChangeCard change={ownChange} link={link} primary={changeLeads} />}
 
           {error && cancelled && (
             <div className="row">
