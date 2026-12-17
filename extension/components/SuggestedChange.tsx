@@ -11,7 +11,7 @@ const linesOf = ({ startLine, endLine }: ChangeFile) => (startLine ? `L${startLi
 
 /**
  * The change an answer proposes: the files it touches and a prompt to paste
- * into any coding agent. "Copy prompt" leads on the reviewer's own PR.
+ * into any coding agent. Shown only on the reviewer's own PR, where "Copy prompt" leads.
  */
 export function SuggestedChangeCard({ change, link, primary }: { change: SuggestedChange; link: RepoLink; primary: boolean }) {
   const [open, setOpen] = useState(false);
