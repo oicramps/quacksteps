@@ -83,7 +83,7 @@ The listing's title, summary, detailed description and single-purpose statement 
 | `nativeMessaging` | Communicates with the local companion process (`quack-companion`) that runs the user's installed AI CLI. |
 | `sidePanel` | Displays the Quacksteps UI in the browser's side panel next to the pull request. |
 | `storage` | Stores selected agent/model preferences and recently queried pull requests locally in `chrome.storage.local`. |
-| `https://github.com/*` | Reads PR metadata and selected diff lines from the active GitHub tab and renders the in-page Ask Quacksteps button. |
+| `https://github.com/*` | Reads PR metadata, selected diff lines, and the files and comments you ask about from the active GitHub tab, and renders the in-page Ask Quacksteps buttons. |
 
 ### Tracking installs
 
@@ -105,7 +105,7 @@ Also turn on in the dashboard once: **Store listing → Google Analytics** (opt 
 
 Quacksteps consists of a browser extension and an open-source local companion program (`quack-companion`) that run on your computer.
 
-- **Data read by the extension**: On `github.com` pull request pages, Quacksteps reads the open pull request's repository owner and name, pull request number, title, commit SHA, and any diff lines you select. It stores your chosen AI agent, model preference, and recently queried pull requests locally on your device (`chrome.storage.local`).
+- **Data read by the extension**: On `github.com` pull request pages, Quacksteps reads the open pull request's repository owner and name, pull request number, title, commit SHA, any diff lines you select, and any file path or review comment (with its author and replies) you choose to ask about. It stores your chosen AI agent, model preference, and recently queried pull requests locally on your device (`chrome.storage.local`).
 - **Local processing**: The companion runs locally on your machine using your local git clone and your authenticated GitHub CLI (`gh`), to inspect failing checks and, only if you turn it on, to list the open pull requests that need your attention. That list is off by default, is read from GitHub only while the side panel shows it, is kept in memory, and is gone when you turn it off or close the browser. Only the names of its organizations are stored locally, so you can choose whose pull requests to show. It invokes the local AI CLI you selected (Cursor or Claude Code) with your question and relevant repository context. Subsequent handling of that data is governed by the AI tool and account you configured.
 - **Menu bar**: On macOS, while the side panel is open, a menu bar icon shows the repository, pull request number, and current step only, on the local machine.
 - **No servers or telemetry**: Quacksteps operates no backend servers, requires no Quacksteps account, collects no analytics or usage telemetry, and does not sell, transmit, or share user data.

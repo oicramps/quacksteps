@@ -3413,13 +3413,23 @@ body[data-theme='dark'] .toast {
   font-weight: 400;
   color: var(--quack-text);
 }
+/* A long path loses its folder, never the file name. */
 .chip-path {
+  display: flex;
+  min-width: 0;
+  white-space: nowrap;
+}
+.chip-path b {
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .chip-dir {
+  flex: 0 9999 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--quack-text-muted);
 }
 .chip-lines {
@@ -3437,6 +3447,42 @@ body[data-theme='dark'] .toast {
   width: 22px;
   height: 22px;
   border-radius: 6px;
+}
+.chip.comment {
+  flex: 1 1 100%;
+  min-width: 0;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  height: auto;
+  padding: 3px 3px 8px 12px;
+  font-family: var(--sans);
+}
+.comment-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.comment-head strong {
+  flex: none;
+}
+.comment-head .chip-path,
+.comment-head .chip-lines {
+  font-family: var(--mono);
+}
+.comment-head .icon-only {
+  flex: none;
+  margin-left: auto;
+}
+.chip.comment p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  padding-right: 9px;
+  font-size: 13px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
 }
 button.chip.add {
   padding: 0 10px 0 8px;

@@ -1,7 +1,8 @@
 import type { CodeSelection } from '@quacksteps/shared';
 import { browser } from 'wxt/browser';
 import { defineContentScript } from 'wxt/utils/define-content-script';
-import { createFloatingButton } from '../lib/askButton';
+import { createAskBadges, createFloatingButton } from '../lib/askButton';
+import { findAskTargets } from '../lib/askTargets';
 import {
   commentBoxFor,
   githubTheme,
@@ -32,7 +33,7 @@ function keepKnown<T extends object>(fresh: T, known: T): T {
 }
 
 // Tracks PR metadata, diff selections, and theme on github.com and renders the
-// floating "Ask Quacksteps" button in a closed Shadow DOM root.
+// "Ask Quacksteps" buttons (above picked lines, on files and on comments) in closed Shadow DOM roots.
 export default defineContentScript({
   // All of github.com, because GitHub navigates to PRs without a page load.
   matches: ['https://github.com/*'],
@@ -117,13 +118,15 @@ export default defineContentScript({
     ctx.addEventListener(document, 'pointerdown', rememberRow, { capture: true });
     ctx.addEventListener(document, 'pointerup', rememberRow, { capture: true });
 
-    const firstLineRow = (s: CodeSelection): Element | null => {
-      if (!s.startLine) return null;
-      const clicked = clickedRows.get(s.startLine);
-      if (clicked?.isConnected) return clicked;
-      const line = lineElementFor(s, s.startLine);
-      return line ? line.closest('tr, [role="row"]') ?? line : null;
+    const lineRow = (s: CodeSelection, n: number): Element | null => {
+      const line = lineElementFor(s, n);
+      if (line) return line.closest('tr, [role="row"]') ?? line;
+      // Clicked rows are known by number only, so another file's row must not win.
+      const clicked = clickedRows.get(n);
+      return clicked?.isConnected ? clicked : null;
     };
+
+    const tableOf = (el: Element | null | undefined) => el?.closest('table, [role="grid"], [role="table"]');
 
     const linesLabel = (s: CodeSelection | null) =>
       s?.startLine ? `L${s.startLine}${s.endLine && s.endLine !== s.startLine ? `–${s.endLine}` : ''}` : undefined;
@@ -133,18 +136,23 @@ export default defineContentScript({
       if (hasTextSelection()) {
         const range = window.getSelection()!.getRangeAt(0);
         const first = range.getClientRects()[0];
-        if (first) return floating.showAbove(first.top, range.getBoundingClientRect().right, linesLabel(textSelection));
+        const { right, bottom } = range.getBoundingClientRect();
+        const within = tableOf(range.startContainer.parentElement);
+        if (first) return floating.showAbove({ top: first.top, bottom, right, within }, linesLabel(textSelection));
       }
       const hash = pickedLines();
       const box = openCommentBox(hash);
       if (box) {
         const r = box.getBoundingClientRect();
-        return floating.showAbove(r.top, r.right, linesLabel(readCommentBoxSelection(box) ?? hash));
+        // Never over the comment being written: hidden once the box's top is.
+        return floating.showAbove({ top: r.top, bottom: r.top, right: r.right, within: tableOf(box) }, linesLabel(readCommentBoxSelection(box) ?? hash));
       }
-      const row = hash && firstLineRow(hash);
+      const last = hash?.startLine ? lineRow(hash, hash.endLine ?? hash.startLine) : null;
+      const row = (hash?.startLine && lineRow(hash, hash.startLine)) || last;
       if (row) {
         const r = row.getBoundingClientRect();
-        return floating.showAbove(r.top, r.right - 16, linesLabel(hash));
+        const bottom = Math.max(r.bottom, last?.getBoundingClientRect().bottom ?? 0);
+        return floating.showAbove({ top: r.top, bottom, right: r.right - 16, within: tableOf(row) }, linesLabel(hash));
       }
       floating.hide();
     };
@@ -156,6 +164,19 @@ export default defineContentScript({
       floating.hide();
     });
     ctx.onInvalidated(() => floating.remove());
+
+    // The logo on each file and comment. What it attaches is a one-off: it isn't
+    // kept as the page's selection, which stands for lines picked in the diff.
+    const badges = createAskBadges((target) => {
+      const selection = target.read();
+      if (!selection) return;
+      browser.runtime.sendMessage({ kind: 'ask-selection', selection } satisfies RuntimeMessage).catch(() => {});
+    });
+    ctx.onInvalidated(() => badges.remove());
+    const syncBadges = () => {
+      if (floating.active()) badges.sync(context.pr ? findAskTargets() : [], context.theme);
+      else badges.remove();
+    };
 
     let placeFrame = 0;
     const schedulePlace = () => {
@@ -175,6 +196,7 @@ export default defineContentScript({
       scanTimer = ctx.setTimeout(() => {
         scanTimer = undefined;
         findCommentBoxes();
+        syncBadges();
         schedulePlace();
       }, 200);
     });
@@ -182,11 +204,15 @@ export default defineContentScript({
     ctx.onInvalidated(() => pageObserver.disconnect());
 
     readContext();
+    syncBadges();
     ctx.addEventListener(window, 'hashchange', readContext);
     ctx.addEventListener(window, 'wxt:locationchange', () => {
       readContext();
       // GitHub fills the title in after navigating.
-      ctx.setTimeout(readContext, 800);
+      ctx.setTimeout(() => {
+        readContext();
+        syncBadges();
+      }, 800);
     });
     ctx.addEventListener(document, 'keydown', (e) => {
       if (e.key !== 'Escape' || !location.hash) return;
@@ -209,7 +235,10 @@ export default defineContentScript({
       }, 150);
     });
 
-    const themeObserver = new MutationObserver(readContext);
+    const themeObserver = new MutationObserver(() => {
+      readContext();
+      syncBadges();
+    });
     themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-color-mode', 'data-dark-theme'] });
     ctx.onInvalidated(() => themeObserver.disconnect());
 

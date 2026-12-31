@@ -104,7 +104,7 @@ function elementOf(node: Node): Element | null {
 }
 
 /** Walks up the DOM from `el` to resolve the repository-relative file path for a diff block. */
-function filePathFor(el: Element | null): string | undefined {
+export function filePathFor(el: Element | null): string | undefined {
   for (let cur = el, depth = 0; cur && depth < 30; cur = cur.parentElement, depth++) {
     for (const attr of PATH_ATTRS) {
       const v = cur.getAttribute(attr);
@@ -193,7 +193,7 @@ function lineSelection(fileAnchor: string, side: string, start: number, end: num
 }
 
 /** The file anchor of the diff file containing `el`, from its "diff-<sha256>" id. */
-function fileAnchorFor(el: Element): string | undefined {
+export function fileAnchorFor(el: Element): string | undefined {
   for (let cur: Element | null = el; cur; cur = cur.parentElement) {
     const m = cur.id.match(/^diff-([0-9a-f]{64})$/);
     if (m) return m[1];
@@ -256,12 +256,36 @@ export function lineElementFor(s: CodeSelection, line: number): Element | null {
 }
 
 /**
+ * Brings a comment on screen and opens its reply box. General comments have
+ * none on GitHub, so those get the conversation's box. A comment that isn't on
+ * this page is opened in the Conversation tab.
+ */
+function openThread(id: string): boolean {
+  const el = document.getElementById(id) ?? document.getElementById(id.replace(/^discussion_/, ''));
+  if (!el) {
+    const pr = parsePrUrl(location.href);
+    if (!pr || !/^[a-z_]+-?r?\d+$/.test(id) || !/\/pull\/\d+\/./.test(location.pathname)) return false;
+    location.assign(`/${pr.owner}/${pr.repo}/pull/${pr.number}#${id}`);
+    return true;
+  }
+  if (!id.startsWith('discussion_')) return false;
+  const thread = el.closest('.review-thread-component, .js-resolvable-timeline-thread-container, [data-testid="review-thread"]') ?? el;
+  el.scrollIntoView({ block: 'center' });
+  const reply =
+    thread.querySelector<HTMLElement>('.review-thread-reply-button') ??
+    [...thread.querySelectorAll('button')].find((b) => /^(Write a reply|Reply)/.test(b.textContent?.trim() ?? ''));
+  reply?.click();
+  return true;
+}
+
+/**
  * Puts GitHub's comment box for `s` on screen: highlights the lines through
  * the URL hash, then clicks that line's "add comment" button when the diff
  * has one. Without lines, focuses the conversation's comment box.
  * Returns whether a comment box was found.
  */
 export function openCommentFor(s: CodeSelection | null): boolean {
+  if (s?.comment?.id && openThread(s.comment.id)) return true;
   if (!s?.fileAnchor || !s.startLine) {
     const box = document.querySelector<HTMLTextAreaElement>('#new_comment_field, textarea[name="comment[body]"], [data-testid="markdown-editor-input"]');
     box?.scrollIntoView({ block: 'center' });
@@ -357,7 +381,14 @@ export async function revealFile(target: FileTarget): Promise<RevealResult> {
   return 'not-in-diff';
 }
 
+const baseName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
+
 export function selectionLabel(s: CodeSelection): string {
+  if (s.comment) {
+    const lines = selectionChip({ ...s, comment: undefined }).lines;
+    return [s.comment.author || 'Comment', s.path ? baseName(s.path) : s.fileAnchor ? '' : 'Conversation', lines].filter(Boolean).join(' · ');
+  }
+  if (s.wholeFile) return `${s.path ?? 'This file'} · ${s.side === 'old' ? 'deleted file' : 'whole file'}`;
   const lines = s.startLine ? ` · L${s.startLine}${s.endLine && s.endLine !== s.startLine ? `–${s.endLine}` : ''}` : '';
   const name = s.path ?? (s.fileAnchor ? 'Selected lines' : 'Selected code');
   return `${name}${lines}${s.side === 'old' ? ' (old)' : ''}`;
@@ -365,13 +396,13 @@ export function selectionLabel(s: CodeSelection): string {
 
 /** Folder (muted), file name, and the line-range pill for a composer chip. */
 export function selectionChip(s: CodeSelection): { dir: string; name: string; lines: string } {
-  const full = s.path ?? (s.fileAnchor ? 'Selected lines' : 'Selected code');
+  const full = s.path ?? (s.wholeFile ? 'This file' : s.fileAnchor ? 'Selected lines' : 'Selected code');
   const slash = full.lastIndexOf('/');
   const range = s.startLine ? `L${s.startLine}${s.endLine && s.endLine !== s.startLine ? `–${s.endLine}` : ''}` : '';
   return {
     dir: slash >= 0 ? full.slice(0, slash + 1) : '',
     name: slash >= 0 ? full.slice(slash + 1) : full,
-    lines: range ? `${range}${s.side === 'old' ? ' old' : ''}` : '',
+    lines: s.wholeFile ? (s.side === 'old' ? 'Deleted file' : 'Whole file') : range ? `${range}${s.side === 'old' ? ' old' : ''}` : '',
   };
 }
 

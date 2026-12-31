@@ -1,4 +1,4 @@
-import type { AskRequest, AskTask, AgentId, CodeSelection, ExtensionMessage, HistoryTurn, PrRef, WorkspacePrTarget } from '@quacksteps/shared';
+import type { AskRequest, AskTask, AgentId, CodeSelection, CommentText, ExtensionMessage, HistoryTurn, PrRef, WorkspacePrTarget } from '@quacksteps/shared';
 import { ASK_TASKS } from '@quacksteps/shared';
 
 const OWNER = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
@@ -76,6 +76,15 @@ function validatePr(pr: unknown): PrRef {
   };
 }
 
+const MAX_REPLIES = 50;
+
+function validateComment(c: unknown, maxBody: number): CommentText {
+  const comment = c as Partial<CommentText> | null;
+  if (!comment || typeof comment !== 'object' || typeof comment.author !== 'string' || typeof comment.body !== 'string') fail('invalid comment');
+  // The author goes on one line of the prompt.
+  return { author: comment.author.replace(/\s+/g, ' ').trim().slice(0, 100), body: comment.body.slice(0, maxBody) };
+}
+
 function validateSelection(s: unknown): CodeSelection {
   const sel = s as Partial<CodeSelection> | null;
   if (!sel || typeof sel !== 'object') fail('invalid selection');
@@ -102,6 +111,16 @@ function validateSelection(s: unknown): CodeSelection {
   if (sel.text !== undefined) {
     if (typeof sel.text !== 'string') fail('invalid selection text');
     out.text = sel.text.slice(0, 20_000);
+  }
+  if (sel.wholeFile !== undefined) {
+    if (typeof sel.wholeFile !== 'boolean') fail('invalid wholeFile');
+    if (sel.wholeFile && !out.path && !out.fileAnchor) fail('wholeFile needs a file');
+    out.wholeFile = sel.wholeFile;
+  }
+  if (sel.comment !== undefined) {
+    const { replies = [] } = (sel.comment ?? {}) as { replies?: unknown };
+    if (!Array.isArray(replies) || replies.length > MAX_REPLIES) fail('invalid comment replies');
+    out.comment = { ...validateComment(sel.comment, 10_000), replies: replies.map((r) => validateComment(r, 4000)) };
   }
   return out;
 }

@@ -126,7 +126,16 @@ const MAX_HISTORY = 5;
 const MAX_HISTORY_ANSWER = 4000;
 
 const sameSelection = (a: CodeSelection, b: CodeSelection) =>
-  a.path === b.path && a.fileAnchor === b.fileAnchor && a.side === b.side && a.startLine === b.startLine && a.endLine === b.endLine;
+  a.path === b.path && a.fileAnchor === b.fileAnchor && a.side === b.side && a.startLine === b.startLine && a.endLine === b.endLine &&
+  !!a.wholeFile === !!b.wholeFile && (a.comment?.id ?? a.comment?.body) === (b.comment?.id ?? b.comment?.body);
+
+/** What the attached context is, for copy that names it. */
+const kindOf = (s: CodeSelection) => (s.comment ? 'comment' : s.wholeFile ? 'file' : 'code');
+const onlyKind = (chips: CodeSelection[]) => (chips.length && chips.every((c) => kindOf(c) === kindOf(chips[0])) ? kindOf(chips[0]) : null);
+
+/** Companions from before comments could be attached ignore `comment` but read `text`; newer ones do the opposite. */
+const commentAsText = (s: CodeSelection): CodeSelection =>
+  s.comment ? { ...s, text: [s.comment, ...(s.comment.replies ?? [])].map((c) => `${c.author} commented: ${c.body}`).join('\n\n').slice(0, 20_000) } : s;
 
 const shortSha = (sha?: string) => sha?.slice(0, 7);
 
@@ -175,7 +184,6 @@ function timeAgo(at: number, now = Date.now()): string {
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 const lineCount = (s: CodeSelection) => (s.startLine ? (s.endLine ?? s.startLine) - s.startLine + 1 : 0);
-const linesOf = (s: CodeSelection) => (s.startLine ? `L${s.startLine}${s.endLine && s.endLine !== s.startLine ? `–${s.endLine}` : ''}` : '');
 
 function historyOf(turns: Turn[]): HistoryTurn[] {
   return turns
@@ -613,7 +621,7 @@ export function Panel({ page, client }: { page: PanelPage; client: CompanionClie
         agent: useAgent,
         model: useModel,
         pr: { owner: pr.owner, repo: pr.repo, number: pr.number, headSha: pr.headSha, baseRef: pr.baseRef, title: pr.title },
-        selections: turn.selections,
+        selections: turn.selections.map(commentAsText),
         question: turn.question,
         sessionId,
         ...(history.length && { history }),
@@ -966,7 +974,6 @@ export function Panel({ page, client }: { page: PanelPage; client: CompanionClie
                 fileCount={pr.files}
               />
             )}
-            {empty && !repoMissing && agentStatus?.state === 'ready' && chips.length > 0 && <SelectionSuggestions chips={chips} onPick={(q) => ask(q)} />}
             {agentStatus && agentStatus.state !== 'ready' && !lastTurn?.error?.fixSteps && (
               <AgentSetup status={agentStatus} onRecheck={checkStatus} />
             )}
@@ -999,7 +1006,8 @@ export function Panel({ page, client }: { page: PanelPage; client: CompanionClie
             <div className="toast" role="status">
               <DuckSuccess width={64} />
               <p>
-                <strong>Copied.</strong> Paste it into GitHub’s comment box, then Start a review.
+                <strong>Copied.</strong>{' '}
+                {toast.selection?.comment ? 'Paste it into GitHub’s reply box.' : 'Paste it into GitHub’s comment box, then Start a review.'}
               </p>
               <button type="button" className="link" onClick={() => openComment(toast.selection)}>
                 Show
@@ -1015,9 +1023,10 @@ export function Panel({ page, client }: { page: PanelPage; client: CompanionClie
             <>
               <div className="attachments" aria-label="Attached context">
                 {!chips.length && !canAttach && <span className="muted small">No code attached · asks about the whole PR</span>}
-                {chips.map((c, i) => (
-                  <SelectionChip key={i} selection={c} onRemove={() => setChips(chips.filter((_, j) => j !== i))} />
-                ))}
+                {chips.map((c, i) => {
+                  const Chip = c.comment ? CommentChip : SelectionChip;
+                  return <Chip key={i} selection={c} onRemove={() => setChips(chips.filter((_, j) => j !== i))} />;
+                })}
                 {canAttach && (
                   <button
                     type="button"
@@ -1035,7 +1044,7 @@ export function Panel({ page, client }: { page: PanelPage; client: CompanionClie
                   ref={inputRef}
                   value={question}
                   rows={Math.min(6, Math.max(2, question.split('\n').length))}
-                  placeholder={cloning ? 'Ask now, it sends when the clone is done' : thread?.turns.length ? 'Ask a follow-up…' : chips.length ? 'Ask about this code…' : 'Ask about this PR…'}
+                  placeholder={cloning ? 'Ask now, it sends when the clone is done' : thread?.turns.length ? 'Ask a follow-up…' : chips.length ? `Ask about this ${onlyKind(chips) ?? 'code'}…` : 'Ask about this PR…'}
                   onChange={(e) => setQuestion(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -1494,35 +1503,48 @@ function SelectionChip({ selection, onRemove }: { selection: CodeSelection; onRe
   );
 }
 
+/** A comment, clamped to a few lines; the agent gets all of it and its replies. */
+function CommentChip({ selection, onRemove }: { selection: CodeSelection; onRemove: () => void }) {
+  const comment = selection.comment!;
+  const chip = selectionChip(selection);
+  const replies = comment.replies?.length ?? 0;
+  return (
+    <div className="chip comment" title={selection.path}>
+      <div className="comment-head">
+        <strong>{comment.author || 'Comment'}</strong>
+        {selection.path ? (
+          <span className="chip-path">
+            {chip.dir && <span className="chip-dir">{chip.dir}</span>}
+            <b>{chip.name}</b>
+          </span>
+        ) : (
+          !selection.fileAnchor && <span className="muted">in Conversation</span>
+        )}
+        {chip.lines && <span className="chip-lines">{chip.lines}</span>}
+        <button type="button" className="ghost icon-only" aria-label={`Remove ${selectionLabel(selection)}`} onClick={onRemove}>
+          <Close size={12} />
+        </button>
+      </div>
+      <p>{comment.body}</p>
+      {replies > 0 && <span className="muted">+{replies === 1 ? '1 reply' : `${replies} replies`}</span>}
+    </div>
+  );
+}
+
 function SelectionIntro({ chips, sha }: { chips: CodeSelection[]; sha?: string }) {
+  const kind = onlyKind(chips);
   const lines = chips.reduce((n, c) => n + lineCount(c), 0);
+  const subject =
+    kind === 'file' || kind === 'comment'
+      ? chips.length === 1 ? `One ${kind}` : plural(chips.length, kind)
+      : kind === 'code' && lines ? plural(lines, 'line') : 'Your selection';
   return (
     <section className="intro selection">
-      <h2 className="display">{lines ? `${plural(lines, 'line')}, one duck.` : 'Your selection, one duck.'}</h2>
+      <h2 className="display">{subject}, one duck.</h2>
       <p className="muted">
         Answers read the code at {sha ? <code>{shortSha(sha)}</code> : 'the PR’s latest commit'} plus what you attach. Nothing is posted unless
         you say so.
       </p>
-    </section>
-  );
-}
-
-const SELECTION_SUGGESTIONS = ['Does this already exist?', 'Suggest a simpler way', 'What could break?'];
-
-function SelectionSuggestions({ chips, onPick }: { chips: CodeSelection[]; onPick: (question: string) => void }) {
-  const only = chips.length === 1 ? linesOf(chips[0]) : '';
-  return (
-    <section className="list-section" aria-labelledby="suggest-h">
-      <h3 id="suggest-h" className="section-title">
-        {only ? `Suggested for ${only}` : 'Suggested'}
-      </h3>
-      <div className="pill-row">
-        {SELECTION_SUGGESTIONS.map((q) => (
-          <button key={q} type="button" className="pill suggestion" onClick={() => onPick(q)}>
-            {q}
-          </button>
-        ))}
-      </div>
     </section>
   );
 }
@@ -1735,12 +1757,18 @@ function DraftComment({
   const [target, setTarget] = useState(0);
   const [text, setText] = useState(() => ciCommentText(answer));
   const id = useRef(`draft-${Math.random().toString(36).slice(2)}`).current;
-  const options = [...selections.map((s) => ({ label: selectionLabel(s).replace(' · ', ' · lines '), selection: s as CodeSelection | null })), { label: 'Whole PR (conversation)', selection: null }];
+  // GitHub has no comment box for a whole file here, so an answer about one goes to the conversation.
+  const options: { label: string; selection: CodeSelection | null }[] = [
+    ...selections
+      .filter((s) => !s.wholeFile)
+      .map((s) => ({ label: s.comment ? `Reply to ${selectionLabel({ ...s, startLine: undefined })}` : selectionLabel(s).replace(' · ', ' · lines '), selection: s })),
+    { label: 'Whole PR (conversation)', selection: null },
+  ];
   return (
     <section className="draft" aria-labelledby={`${id}-h`}>
       <div className="draft-head">
         <h3 id={`${id}-h`} className="display">
-          Draft review comment
+          {options[target].selection?.comment ? 'Draft reply' : 'Draft review comment'}
         </h3>
         <span className="muted small">Not posted. Yet.</span>
       </div>
@@ -1935,7 +1963,7 @@ const TurnView = memo(function TurnView({
           ) : (
             <div className="row answer-actions">
               <button type="button" className={latest && !changeLeads ? 'primary' : 'secondary'} onClick={() => setDrafting(true)}>
-                Post as review comment
+                {turn.selections[0]?.comment ? 'Post as reply' : 'Post as review comment'}
               </button>
               <button
                 type="button"
