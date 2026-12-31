@@ -3,7 +3,7 @@ import { browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
 import type { CodeSelection, CompanionMessage, ExtensionMessage } from '@quacksteps/shared';
 import { HOST_NAME, QUACK_VERSION, uninstallFeedbackUrl } from '@quacksteps/shared';
-import { ATTENTION_KEY, type AttentionState, HIDDEN_ORGS_KEY, KNOWN_ORGS_KEY, PR_LIST_KEY, nextState } from '../lib/attention';
+import { PR_LIST_STATE_KEY, type PrListState, HIDDEN_ORGS_KEY, KNOWN_ORGS_KEY, PR_LIST_ON_KEY, nextState } from '../lib/prList';
 import { isGitHub } from '../lib/github';
 import type { FromBackground, RuntimeMessage, TabRequest, ToBackground } from '../lib/messages';
 
@@ -31,18 +31,18 @@ export default defineBackground(() => {
   // What needs attention: only once someone turns the PR list on. Read by a
   // companion started just for that, when a panel asks, and kept in memory
   // (storage.session) until the list is turned off or the browser closes.
-  const listOn = async () => (await browser.storage.local.get(PR_LIST_KEY))[PR_LIST_KEY] === true;
-  const readAttention = async () => (await browser.storage.session.get(ATTENTION_KEY))[ATTENTION_KEY] as AttentionState | undefined;
+  const listOn = async () => (await browser.storage.local.get(PR_LIST_ON_KEY))[PR_LIST_ON_KEY] === true;
+  const readPrList = async () => (await browser.storage.session.get(PR_LIST_STATE_KEY))[PR_LIST_STATE_KEY] as PrListState | undefined;
   const readList = async (key: string) => ((await browser.storage.local.get(key))[key] as string[] | undefined) ?? [];
   const askOverview = (hiddenOrgs: string[]) => () =>
     browser.runtime.sendNativeMessage(HOST_NAME, { type: 'overview', requestId: crypto.randomUUID(), hiddenOrgs } satisfies ExtensionMessage) as Promise<CompanionMessage>;
   let refreshing: Promise<void> | null = null;
-  const refreshAttention = (maxAge: number): Promise<void> => {
+  const refreshPrList = (maxAge: number): Promise<void> => {
     // A forced read (the button, or a settings change) must not settle for one already under way.
-    if (refreshing) return maxAge === 0 ? refreshing.then(() => refreshAttention(0)) : refreshing;
+    if (refreshing) return maxAge === 0 ? refreshing.then(() => refreshPrList(0)) : refreshing;
     refreshing = (async () => {
       if (!(await listOn())) return;
-      const previous = await readAttention();
+      const previous = await readPrList();
       if (!previous || Date.now() - previous.checkedAt >= maxAge) {
         const state = await nextState(askOverview(await readList(HIDDEN_ORGS_KEY)), previous);
         if (!(await listOn())) return; // Turned off while it was being read.
@@ -50,7 +50,7 @@ export default defineBackground(() => {
         const found = [...(state.data?.owners ?? []).map((o) => o.name), ...(state.data?.ssoOrgs ?? [])].filter((o) => !known.includes(o));
         if (found.length) await browser.storage.local.set({ [KNOWN_ORGS_KEY]: [...known, ...new Set(found)].sort((a, b) => a.localeCompare(b)) });
         // Last, because Settings reads both when this changes.
-        await browser.storage.session.set({ [ATTENTION_KEY]: state });
+        await browser.storage.session.set({ [PR_LIST_STATE_KEY]: state });
       }
     })()
       .catch(() => {})
@@ -60,10 +60,10 @@ export default defineBackground(() => {
     return refreshing;
   };
   browser.storage.local.onChanged.addListener((changes) => {
-    if (HIDDEN_ORGS_KEY in changes) void refreshAttention(0);
-    if (PR_LIST_KEY in changes) {
-      if (changes[PR_LIST_KEY].newValue === true) void refreshAttention(PANEL_REFRESH_MS);
-      else void browser.storage.session.remove(ATTENTION_KEY);
+    if (HIDDEN_ORGS_KEY in changes) void refreshPrList(0);
+    if (PR_LIST_ON_KEY in changes) {
+      if (changes[PR_LIST_ON_KEY].newValue === true) void refreshPrList(PANEL_REFRESH_MS);
+      else void browser.storage.session.remove(PR_LIST_STATE_KEY);
     }
   });
 
@@ -107,8 +107,8 @@ export default defineBackground(() => {
       const match = pendingAttach?.tabId === msg.tabId ? pendingAttach : null;
       sendResponse(match);
       if (match) pendingAttach = null;
-    } else if (msg?.kind === 'refresh-attention') {
-      refreshAttention(msg.force ? 0 : PANEL_REFRESH_MS).then(() => sendResponse(true));
+    } else if (msg?.kind === 'refresh-pr-list') {
+      refreshPrList(msg.force ? 0 : PANEL_REFRESH_MS).then(() => sendResponse(true));
       return true; // Answered later.
     }
     return false;

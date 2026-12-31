@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CompanionMessage, OverviewData, OverviewPr } from '@quacksteps/shared';
-import { ageOf, countsFrom, displayName, isLate, isRobot, nextState } from '../lib/attention.ts';
+import { ageOf, countsFrom, displayName, isLate, isRobot, nextState } from '../lib/prList.ts';
 
 const NOW = Date.parse('2026-12-31T12:00:00Z');
 const DAY = 86_400_000;

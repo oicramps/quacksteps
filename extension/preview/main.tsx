@@ -6,7 +6,7 @@ import { Panel } from '../components/Panel';
 import type { CompanionClient } from '../lib/client';
 import type { PanelPage } from '../lib/page';
 import type { OverviewData, OverviewPr, OwnOverviewPr } from '@quacksteps/shared';
-import { ATTENTION_KEY, type AttentionState, HIDDEN_ORGS_KEY, KNOWN_ORGS_KEY, PR_LIST_KEY } from '../lib/attention';
+import { PR_LIST_STATE_KEY, type PrListState, HIDDEN_ORGS_KEY, KNOWN_ORGS_KEY, PR_LIST_ON_KEY } from '../lib/prList';
 import { fakeRuntime, seedStorage } from './mockBrowser';
 
 const params = new URLSearchParams(location.search);
@@ -452,8 +452,8 @@ const data: OverviewData = {
     { name: 'globex', open: 3 },
   ],
 };
-const full: AttentionState = { checkedAt: Date.now(), dataAt: Date.now(), data };
-const OVERVIEWS: Record<string, AttentionState | undefined> = {
+const full: PrListState = { checkedAt: Date.now(), dataAt: Date.now(), data };
+const OVERVIEWS: Record<string, PrListState | undefined> = {
   'overview-loading': undefined,
   'overview-empty': { ...full, data: { ...data, reviews: [], mine: data.mine.slice(7) } },
   'overview-quiet': { ...full, data: { ...data, reviews: [], mine: data.mine.slice(6) } },
@@ -477,11 +477,11 @@ const OVERVIEWS: Record<string, AttentionState | undefined> = {
   },
 };
 seedStorage({
-  [ATTENTION_KEY]: scenario in OVERVIEWS ? OVERVIEWS[scenario] : scenario === 'no-pr-offline' ? OVERVIEWS['overview-offline'] : full,
+  [PR_LIST_STATE_KEY]: scenario in OVERVIEWS ? OVERVIEWS[scenario] : scenario === 'no-pr-offline' ? OVERVIEWS['overview-offline'] : full,
   [KNOWN_ORGS_KEY]: ['acme', 'globex', 'initech'],
   [HIDDEN_ORGS_KEY]: ['initech'],
-  ...(!scenario.startsWith('home') && { [PR_LIST_KEY]: scenario !== 'settings-list-off' }),
-  ...(scenario === 'home-dismissed' && { [PR_LIST_KEY]: false }),
+  ...(!scenario.startsWith('home') && { [PR_LIST_ON_KEY]: scenario !== 'settings-list-off' }),
+  ...(scenario === 'home-dismissed' && { [PR_LIST_ON_KEY]: false }),
   'preview.busy': scenario === 'overview-loading',
   'quack.prefs': { agent: scenario === 'not-installed' ? 'claude-code' : 'cursor', models: { cursor: 'auto', 'claude-code': 'sonnet' } },
   'quack.recent': scenario === 'home-new' ? [] : [

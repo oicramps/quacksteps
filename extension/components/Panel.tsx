@@ -21,8 +21,8 @@ import type { PanelPage } from '../lib/page';
 import type { RevealResult, TabRequest } from '../lib/messages';
 import { AgentPicker, ModelPicker, StatusDot, agentLabel, agentNeedsUpdate, agentStateLabel, modelLabel } from './AgentPicker';
 import { AnswerBody } from './CiReport';
-import { HomeIntro, usePrList } from './Home';
-import { HomeSettings, Overview, useAttention } from './Overview';
+import { HomeIntro, usePrListSwitch } from './Home';
+import { HomeSettings, Overview, usePrListState } from './Overview';
 import { SuggestedChangeCard } from './SuggestedChange';
 import { Footprints, LiveTrail, TrailRecap } from './ActivityTrail';
 import { DuckError, DuckSuccess, QuackstepsLogo, StatusIcon } from './brand';
@@ -229,8 +229,8 @@ export function Panel({ page, client }: { page: PanelPage; client: CompanionClie
   threadsRef.current = threads;
 
   const thread = threads[key];
-  const prList = usePrList();
-  const attention = useAttention(!pr && prList.on);
+  const listSwitch = usePrListSwitch();
+  const listState = usePrListState(!pr && listSwitch.on);
   const agent = prefs.agent;
   const agentStatus = agents.find((b) => b.id === agent);
   const modelFor = (id: AgentId) => prefs.models[id] ?? agents.find((b) => b.id === id)?.models[0] ?? '';
@@ -859,8 +859,8 @@ export function Panel({ page, client }: { page: PanelPage; client: CompanionClie
         <PanelHeader pickers={pickers} status={status} running={false} gear={gear} />
         {page.notice && <Banner>{page.notice}</Banner>}
         <NoPullRequest
-          prList={prList}
-          attention={attention}
+          listSwitch={listSwitch}
+          listState={listState}
           offline={offline ? { error: connection.error, onRetry: checkStatus } : null}
           onOpen={(url) => openInTab(page, url)}
           recent={recent}
@@ -1187,8 +1187,8 @@ function StaleBanner({ from, to, disabled, onReask }: { from: string; to: string
 }
 
 function NoPullRequest({
-  prList,
-  attention,
+  listSwitch,
+  listState,
   offline,
   onOpen,
   recent,
@@ -1196,8 +1196,8 @@ function NoPullRequest({
   folderProblem,
   onOpenSettings,
 }: {
-  prList: ReturnType<typeof usePrList>;
-  attention: ReturnType<typeof useAttention>;
+  listSwitch: ReturnType<typeof usePrListSwitch>;
+  listState: ReturnType<typeof usePrListState>;
   offline: { error: string; onRetry: () => void } | null;
   /** Opens a page in the panel's own tab. */
   onOpen: (url: string) => void;
@@ -1209,7 +1209,7 @@ function NoPullRequest({
   onOpenSettings: () => void;
 }) {
   const [fixing, setFixing] = useState(false);
-  if (!prList.loaded) return null;
+  if (!listSwitch.loaded) return null;
   if (offline && fixing) {
     return (
       <main className="body">
@@ -1217,7 +1217,7 @@ function NoPullRequest({
       </main>
     );
   }
-  const inviting = !prList.on && !prList.chosen;
+  const inviting = !listSwitch.on && !listSwitch.chosen;
   // The invitation needs the room, so fewer fit beside it.
   const shown = inviting ? recent.slice(0, 2) : recent;
   const recentList = shown.length > 0 && (
@@ -1241,17 +1241,17 @@ function NoPullRequest({
     </section>
   );
   // With the list on, its own screen already says how to connect.
-  const saysOffline = prList.on && attention.state?.problem === 'offline';
+  const saysOffline = listSwitch.on && listState.state?.problem === 'offline';
   return (
     <>
       <main className="body start">
-        {prList.on ? (
-          <Overview attention={attention} onOpen={onOpen} onTurnOff={() => prList.set(false)} recent={recentList} />
+        {listSwitch.on ? (
+          <Overview listState={listState} onOpen={onOpen} onTurnOff={() => listSwitch.set(false)} recent={recentList} />
         ) : (
           <HomeIntro
             onFindPr={() => onOpen('https://github.com/pulls')}
             recent={recentList}
-            invite={inviting ? { onTurnOn: () => prList.set(true), onDismiss: () => prList.set(false) } : null}
+            invite={inviting ? { onTurnOn: () => listSwitch.set(true), onDismiss: () => listSwitch.set(false) } : null}
           />
         )}
       </main>

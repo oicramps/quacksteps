@@ -2,26 +2,27 @@
 // GitHub with `gh`; this keeps the answer and says how to show it.
 import type { CompanionMessage, OverviewData, OverviewPr, OverviewProblem, OwnOverviewPr } from '@quacksteps/shared';
 
-export type AttentionProblem = OverviewProblem | 'offline' | 'companion_old';
+export type PrListProblem = OverviewProblem | 'offline' | 'companion_old';
 
 /** Kept in storage.session: in memory only, gone when the browser closes. */
-export interface AttentionState {
+export interface PrListState {
   checkedAt: number;
-  problem?: AttentionProblem;
+  problem?: PrListProblem;
   /** Still set beside `unreadable` when an earlier result is recent enough to show. */
   data?: OverviewData;
   /** When `data` was read. */
   dataAt?: number;
 }
 
-export const ATTENTION_KEY = 'quack.attention';
+export const PR_LIST_STATE_KEY = 'quack.prListState';
 /** In storage.local: true once someone turns the PR list on, false once they turn it off or say no thanks. */
-export const PR_LIST_KEY = 'quack.prList';
+export const PR_LIST_ON_KEY = 'quack.prList';
 /** In storage.local: owners left out of the overview, and every owner seen so far, to choose from in Settings. */
 export const HIDDEN_ORGS_KEY = 'quack.hiddenOrgs';
 export const KNOWN_ORGS_KEY = 'quack.knownOrgs';
-const DAY = 86_400_000;
-const HOUR = 3_600_000;
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
 const LATE_DAYS = 3;
 const KEEP_OLD_DATA_MS = HOUR;
 /** Drafts shown in the list; the rest are only counted. */
@@ -38,18 +39,23 @@ const needing = (d: OverviewData): OverviewPr[] => [...d.reviews, ...d.mine.filt
 export const attentionCount = (d: OverviewData, owner?: string) => needing(d).filter((p) => !owner || p.owner === owner).length;
 export const lateCount = (d: OverviewData, now = Date.now()) => needing(d).filter((p) => isLate(p, now)).length;
 
-/** Three characters for the split-flap tiles ("05H"), and the same in words. */
+/** Largest first. Days run to 99, the most two tiles can show, and then it's weeks. */
+const AGE_UNITS = [
+  { unit: 'week', from: 100 * DAY, length: 7 * DAY },
+  { unit: 'day', from: DAY, length: DAY },
+  { unit: 'hour', from: HOUR, length: HOUR },
+  { unit: 'minute', from: 0, length: MINUTE },
+];
+
+/** Three characters for the split-flap tiles ("05H"), and the same in words ("5 hours"). */
 export function ageOf(since: number, now = Date.now()): { tiles: string; words: string } {
-  const ms = Math.max(0, now - since);
-  const [n, unit, word] =
-    ms < HOUR
-      ? [Math.floor(ms / 60_000), 'M', 'minute']
-      : ms < DAY
-        ? [Math.floor(ms / HOUR), 'H', 'hour']
-        : ms < 100 * DAY
-          ? [Math.floor(ms / DAY), 'D', 'day']
-          : [Math.min(99, Math.floor(ms / (7 * DAY))), 'W', 'week'];
-  return { tiles: `${String(n).padStart(2, '0')}${unit}`, words: `${n} ${word}${n === 1 ? '' : 's'}` };
+  const age = Math.max(0, now - since);
+  const { unit, length } = AGE_UNITS.find(({ from }) => age >= from)!;
+  const count = Math.min(99, Math.floor(age / length));
+  return {
+    tiles: `${count}${unit[0].toUpperCase()}`.padStart(3, '0'),
+    words: new Intl.NumberFormat('en', { style: 'unit', unit, unitDisplay: 'long' }).format(count),
+  };
 }
 
 export const isRobot = (login: string) => /\[bot\]$/i.test(login) || /^copilot\b/i.test(login);
@@ -68,7 +74,7 @@ export function displayName(login: string): string {
   return isRobot(login) ? (ROBOT_NAMES[base.toLowerCase()] ?? base) : login;
 }
 
-type Answer = Pick<AttentionState, 'problem' | 'data'>;
+type Answer = Pick<PrListState, 'problem' | 'data'>;
 
 /** `ask` rejects when Chrome can't start the companion. One from before the overview answers with an error instead. */
 async function read(ask: () => Promise<CompanionMessage>): Promise<Answer> {
@@ -83,7 +89,7 @@ async function read(ask: () => Promise<CompanionMessage>): Promise<Answer> {
 }
 
 /** One refresh. When GitHub doesn't answer, a recent earlier result is kept, marked as not refreshed. */
-export async function nextState(ask: () => Promise<CompanionMessage>, previous: AttentionState | undefined, now = Date.now()): Promise<AttentionState> {
+export async function nextState(ask: () => Promise<CompanionMessage>, previous: PrListState | undefined, now = Date.now()): Promise<PrListState> {
   const { data, problem } = await read(ask);
   if (data) return { checkedAt: now, data, dataAt: now };
   const keep = problem === 'unreadable' && previous?.data && now - (previous.dataAt ?? 0) < KEEP_OLD_DATA_MS;

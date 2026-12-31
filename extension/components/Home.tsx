@@ -1,18 +1,18 @@
 import { type ReactNode, useEffect, useState } from 'react';
 import { browser } from 'wxt/browser';
-import { PR_LIST_KEY } from '../lib/attention';
+import { PR_LIST_ON_KEY } from '../lib/prList';
 import { QuackstepsLogo } from './brand';
 
 const SHORTCUT = /Mac/.test(navigator.platform) ? '⌘⇧K' : 'Ctrl+Shift+K';
 
 /** Whether the home screen lists the PRs that need attention. Off until someone turns it on. */
-export function usePrList() {
+export function usePrListSwitch() {
   /** Undefined until storage answers, null when they never chose. */
   const [choice, setChoice] = useState<boolean | null>();
   useEffect(() => {
-    browser.storage.local.get(PR_LIST_KEY).then((r) => setChoice((r[PR_LIST_KEY] as boolean | undefined) ?? null));
+    browser.storage.local.get(PR_LIST_ON_KEY).then((r) => setChoice((r[PR_LIST_ON_KEY] as boolean | undefined) ?? null));
     const onChange = (changes: Record<string, { newValue?: unknown }>) => {
-      if (PR_LIST_KEY in changes) setChoice((changes[PR_LIST_KEY].newValue as boolean | undefined) ?? null);
+      if (PR_LIST_ON_KEY in changes) setChoice((changes[PR_LIST_ON_KEY].newValue as boolean | undefined) ?? null);
     };
     browser.storage.local.onChanged.addListener(onChange);
     return () => browser.storage.local.onChanged.removeListener(onChange);
@@ -24,7 +24,7 @@ export function usePrList() {
     chosen: typeof choice === 'boolean',
     set: (on: boolean) => {
       setChoice(on);
-      browser.storage.local.set({ [PR_LIST_KEY]: on });
+      browser.storage.local.set({ [PR_LIST_ON_KEY]: on });
     },
   };
 }

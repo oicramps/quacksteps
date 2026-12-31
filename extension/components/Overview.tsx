@@ -2,9 +2,9 @@ import { type MouseEvent, type ReactNode, useEffect, useState } from 'react';
 import { browser } from 'wxt/browser';
 import { INSTALL_COMMAND, type OverviewPr, type OwnOverviewPr } from '@quacksteps/shared';
 import {
-  ATTENTION_KEY,
-  type AttentionProblem,
-  type AttentionState,
+  PR_LIST_STATE_KEY,
+  type PrListProblem,
+  type PrListState,
   HIDDEN_ORGS_KEY,
   KNOWN_ORGS_KEY,
   MAX_DRAFTS,
@@ -16,10 +16,10 @@ import {
   isRobot,
   lateCount,
   needsMove,
-} from '../lib/attention';
+} from '../lib/prList';
 import type { RuntimeMessage } from '../lib/messages';
 import { CommandBlock } from './FixSteps';
-import { AskTip, PR_LIST_DETAIL, usePrList } from './Home';
+import { AskTip, PR_LIST_DETAIL, usePrListSwitch } from './Home';
 import { ChevronDown, Commit, Retry, Robot, Stack } from './icons';
 
 const REVIEW_REQUESTS_URL = 'https://github.com/pulls/review-requested';
@@ -30,21 +30,21 @@ const pulls = (q: string) => `https://github.com/pulls?${new URLSearchParams({ q
 const SETUP_RETRY_MS = 5000;
 
 /** The background asks the companion and stores the result; every open panel shows the same one. */
-export function useAttention(active: boolean) {
-  const [state, setState] = useState<AttentionState | null>(null);
+export function usePrListState(active: boolean) {
+  const [state, setState] = useState<PrListState | null>(null);
   const [busy, setBusy] = useState(false);
 
   const refresh = (force: boolean) => {
     setBusy(true);
     browser.runtime
-      .sendMessage({ kind: 'refresh-attention', force } satisfies RuntimeMessage)
+      .sendMessage({ kind: 'refresh-pr-list', force } satisfies RuntimeMessage)
       .catch(() => {})
       .then(() => setBusy(false));
   };
 
   useEffect(() => {
     if (!active) return;
-    const read = () => browser.storage.session.get(ATTENTION_KEY).then((r) => setState((r[ATTENTION_KEY] as AttentionState | undefined) ?? null));
+    const read = () => browser.storage.session.get(PR_LIST_STATE_KEY).then((r) => setState((r[PR_LIST_STATE_KEY] as PrListState | undefined) ?? null));
     read();
     browser.storage.session.onChanged.addListener(read);
     refresh(false);
@@ -61,7 +61,7 @@ export function useAttention(active: boolean) {
   useEffect(() => {
     if (!settingUp) return;
     const timer = setInterval(() => {
-      if (document.visibilityState === 'visible') browser.runtime.sendMessage({ kind: 'refresh-attention', force: true } satisfies RuntimeMessage).catch(() => {});
+      if (document.visibilityState === 'visible') browser.runtime.sendMessage({ kind: 'refresh-pr-list', force: true } satisfies RuntimeMessage).catch(() => {});
     }, SETUP_RETRY_MS);
     return () => clearInterval(timer);
   }, [settingUp]);
@@ -71,12 +71,12 @@ export function useAttention(active: boolean) {
 
 /** One screen that answers "what needs my attention?". */
 export function Overview({
-  attention: { state, busy, refresh },
+  listState: { state, busy, refresh },
   onOpen,
   onTurnOff,
   recent,
 }: {
-  attention: ReturnType<typeof useAttention>;
+  listState: ReturnType<typeof usePrListState>;
   onOpen: (url: string) => void;
   onTurnOff: () => void;
   /** Shown only when there is room: nothing needs attention, or GitHub can't be read. */
@@ -229,7 +229,7 @@ function SetUp({
   onTurnOff,
   recent,
 }: {
-  problem: Exclude<AttentionProblem, 'unreadable'>;
+  problem: Exclude<PrListProblem, 'unreadable'>;
   busy: boolean;
   onRetry: () => void;
   onTurnOff: () => void;
@@ -505,14 +505,14 @@ function Tiles({ text, late, title }: { text: string; late?: boolean; title?: st
 
 /** Whether the home screen lists PRs, and whose. New organisations are included until they are switched off. */
 export function HomeSettings() {
-  const list = usePrList();
+  const list = usePrListSwitch();
   const [known, setKnown] = useState<string[]>([]);
   const [hidden, setHidden] = useState<string[]>([]);
-  const [state, setState] = useState<AttentionState | null>(null);
+  const [state, setState] = useState<PrListState | null>(null);
   useEffect(() => {
     const read = () => {
       browser.storage.local.get(KNOWN_ORGS_KEY).then((r) => setKnown((r[KNOWN_ORGS_KEY] as string[] | undefined) ?? []));
-      browser.storage.session.get(ATTENTION_KEY).then((r) => setState((r[ATTENTION_KEY] as AttentionState | undefined) ?? null));
+      browser.storage.session.get(PR_LIST_STATE_KEY).then((r) => setState((r[PR_LIST_STATE_KEY] as PrListState | undefined) ?? null));
     };
     read();
     browser.storage.local.get(HIDDEN_ORGS_KEY).then((r) => setHidden((r[HIDDEN_ORGS_KEY] as string[] | undefined) ?? []));

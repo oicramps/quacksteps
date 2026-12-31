@@ -30,4 +30,4 @@ export type RuntimeMessage =
   /** The in-page "Ask Quacksteps" button was clicked; opens the side panel with the selection. */
   | { kind: 'ask-selection'; selection: CodeSelection }
   /** Read GitHub for the overview again; answered when it is stored. Without `force`, a fresh enough result is kept. */
-  | { kind: 'refresh-attention'; force: boolean };
+  | { kind: 'refresh-pr-list'; force: boolean };
