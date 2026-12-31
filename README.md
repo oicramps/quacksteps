@@ -18,7 +18,7 @@ flowchart LR
   CLONE --> WT["Detached Worktree<br/>(~/.quack/worktrees)"]
   COMP -->|"read-only mode"| AI["Cursor / Claude Code"]
   AI -->|"reads callers, types & tests"| WT
-  COMP -.->|"optional: failed logs"| GHCLI["gh CLI"]
+  COMP -.->|"optional: your PRs, failed logs"| GHCLI["gh CLI"]
 ```
 
 ---
@@ -28,7 +28,7 @@ flowchart LR
 ### Prerequisites
 - **macOS or Linux** with `Node.js >= 20`, `git >= 2.30`, and a **local clone** of the repo you're reviewing
 - **Cursor CLI** (`agent` / `cursor-agent`) and/or **Claude Code** (`claude`), signed in locally
-- *(Optional)* **GitHub CLI** (`gh`), signed in, to enable **Check CI** failure triage
+- *(Optional)* **GitHub CLI** (`gh`), signed in, for the optional list of PRs that need your attention and **Check CI** failure triage
 
 ### 1. Install the Extension
 Install **[Quacksteps from the Chrome Web Store](https://chromewebstore.google.com/detail/quacksteps/hkdgklakkcffcmegdagdoigpaefhlipj?utm_source=github&utm_medium=readme)** in Chrome, Edge, or Brave. Brave uses that same listing.
@@ -121,7 +121,7 @@ yarn test                                   # Run companion unit tests
 yarn typecheck                              # Type-check all workspaces
 ```
 
-To load your local build in Chrome, Edge, or Brave: open `chrome://extensions` (`brave://extensions` in Brave), enable **Developer mode**, click **Load unpacked**, and select `extension/dist/chrome-mv3` (uses `DEV_EXTENSION_ID`, requires `yarn install-host`).
+To load your local build in Chrome, Edge, or Brave: open `chrome://extensions` (`brave://extensions` in Brave), enable **Developer mode**, click **Load unpacked**, and select `extension/dist/chrome-mv3` (uses `DEV_EXTENSION_ID`, requires `yarn install-host`). Local builds have a blue icon and are named **Quacksteps (dev)**, so you can tell them from the store version.
 
 ## Further Reading
 

@@ -5,6 +5,8 @@ import '../components/panel.css';
 import { Panel } from '../components/Panel';
 import type { CompanionClient } from '../lib/client';
 import type { PanelPage } from '../lib/page';
+import type { OverviewData, OverviewPr, OwnOverviewPr } from '@quacksteps/shared';
+import { ATTENTION_KEY, type AttentionState, HIDDEN_ORGS_KEY, KNOWN_ORGS_KEY, PR_LIST_KEY } from '../lib/attention';
 import { fakeRuntime, seedStorage } from './mockBrowser';
 
 const params = new URLSearchParams(location.search);
@@ -287,7 +289,7 @@ class FakeClient {
             overrides: [],
             totalRepos: 0,
           }
-        : scenario === 'pr-no-clone' || scenario === 'clone-failed'
+        : ['pr-no-clone', 'cloning', 'clone-failed'].includes(scenario)
           ? {
               configured: true,
               gitAvailable: true,
@@ -311,7 +313,7 @@ class FakeClient {
             };
 
   send(message: ExtensionMessage, listener?: (m: CompanionMessage) => void) {
-    if (scenario === 'offline' || scenario === 'no-pr-offline') {
+    if (['offline', 'no-pr-offline', 'home-offline'].includes(scenario)) {
       setTimeout(() => this.disconnect.forEach((l) => l('Specified native messaging host not found.', [message.requestId])), 10);
       return;
     }
@@ -345,11 +347,11 @@ class FakeClient {
       );
       this.cancels.set(message.requestId, () => clearTimeout(timer));
     } else if (message.type === 'clone_repo') {
-      const steps = [10, 35, 62, 88, 100];
+      const steps = scenario === 'cloning' ? [10, 42] : [10, 35, 62, 88, 100];
       const timers = steps.map((percent, i) =>
         setTimeout(() => listener?.({ type: 'clone_progress', requestId: message.requestId, phase: 'Receiving objects', percent }), 300 * (i + 1)),
       );
-      timers.push(
+      if (scenario !== 'cloning') timers.push(
         setTimeout(() => {
           if (scenario === 'clone-failed') {
             listener?.({
@@ -415,9 +417,74 @@ class FakeClient {
   }
 }
 
+// overview-* scenarios, and what every other no-PR scenario shows.
+const HOURS = 3_600_000;
+const pr = (author: string, repo: string, number: number, title: string, hours: number): OverviewPr => ({
+  owner: 'acme', repo, number, title, author, openedAt: Date.now() - (hours + 20) * HOURS, requestedAt: Date.now() - hours * HOURS - 60_000,
+  approvedBy: [], changesRequestedBy: [], checksFailing: false, unresolved: 0,
+});
+const listed = (p: OverviewPr, over: Partial<OverviewPr> = {}): OverviewPr => ({ ...p, ...over });
+const own = (p: OverviewPr, state: OwnOverviewPr['state'], over: Partial<OverviewPr> = {}): OwnOverviewPr => ({ ...listed(p, over), state });
+const RABBIT = 'coderabbitai[bot]';
+const data: OverviewData = {
+  reviews: [
+    listed(pr('joreed', 'search', 81, 'Add typo tolerance to search', 36 * 24), { unresolved: 1, stack: { position: 2, size: 2 } }),
+    listed(pr('renovate[bot]', 'docs-site', 82, 'Update npm minor and patch', 30 * 24), { checksFailing: true }),
+    listed(pr('liimai', 'web-app', 83, 'Update the date picker', 5), { approvedBy: [RABBIT] }),
+    listed(pr('tomreed', 'mobile', 90, 'Cache the map tiles', 9 * 24), { since: { commits: 2, firstAt: Date.now() - 5 * HOURS - 60_000, verdict: 'approved' } }),
+    listed(pr('anaruiz', 'api', 91, 'Split the billing service', 12 * 24), { since: { commits: 4, firstAt: Date.now() - 25 * HOURS, verdict: 'changes_requested' } }),
+  ],
+  mine: [
+    own(pr('me', 'web-app', 84, 'Send invoices in the customer’s language', 8 * 24), 'ready', { approvedBy: ['noor', RABBIT], unresolved: 7, stack: { position: 1, size: 3 } }),
+    own(pr('me', 'web-app', 86, 'Add a language picker to billing', 25), 'changes_requested', { changesRequestedBy: [RABBIT], unresolved: 3, stack: { position: 3, size: 3 } }),
+    own(pr('me', 'docs-site', 88, 'Add dark mode to the code samples', 9 * 24), 'changes_requested', { changesRequestedBy: ['ana'], unresolved: 2 }),
+    own(pr('me', 'web-app', 92, 'Speed up the orders table', 6 * 24), 'waiting', { unresolved: 2 }),
+    own(pr('me', 'api', 93, 'Move emails to the new template', 26), 'waiting'),
+    own(pr('me', 'web-app', 94, 'Remove the old settings page', 3), 'waiting'),
+    own(pr('me', 'web-app', 85, 'Translate the invoice emails', 49), 'robot_approved', { approvedBy: ['copilot-pull-request-reviewer[bot]'], stack: { position: 2, size: 3 } }),
+    own(pr('me', 'web-app', 87, 'Document the date picker', 9 * 24), 'draft'),
+    own(pr('me', 'web-app', 89, 'Try the new map tiles', 9 * 24), 'draft'),
+  ],
+  more: false,
+  ssoOrgs: [],
+  owners: [
+    { name: 'acme', open: 12 },
+    { name: 'globex', open: 3 },
+  ],
+};
+const full: AttentionState = { checkedAt: Date.now(), dataAt: Date.now(), data };
+const OVERVIEWS: Record<string, AttentionState | undefined> = {
+  'overview-loading': undefined,
+  'overview-empty': { ...full, data: { ...data, reviews: [], mine: data.mine.slice(7) } },
+  'overview-quiet': { ...full, data: { ...data, reviews: [], mine: data.mine.slice(6) } },
+  'overview-no-reviews': { ...full, data: { ...data, reviews: [] } },
+  'overview-no-prs': { ...full, data: { ...data, mine: data.mine.slice(7) } },
+  'overview-offline': { checkedAt: Date.now(), problem: 'offline' },
+  'overview-old': { checkedAt: Date.now(), problem: 'companion_old' },
+  'overview-gh-missing': { checkedAt: Date.now(), problem: 'gh_missing' },
+  'overview-gh-signed-out': { checkedAt: Date.now(), problem: 'gh_signed_out' },
+  'overview-unreadable': { checkedAt: Date.now(), problem: 'unreadable' },
+  'overview-stale': { ...full, problem: 'unreadable', dataAt: Date.now() - 12 * 60_000 },
+  'overview-orgs': {
+    ...full,
+    data: {
+      ...data,
+      reviews: [...data.reviews, listed({ ...pr('zoe', 'site', 12, 'New landing page', 30), owner: 'globex' }, { approvedBy: [RABBIT] })],
+      mine: [...data.mine, ...[1, 2, 3, 4, 5, 6].map((n) => own(pr('me', 'api', 100 + n, `Draft number ${n}`, 200), 'draft'))],
+      more: true,
+      ssoOrgs: ['initech'],
+    },
+  },
+};
 seedStorage({
+  [ATTENTION_KEY]: scenario in OVERVIEWS ? OVERVIEWS[scenario] : scenario === 'no-pr-offline' ? OVERVIEWS['overview-offline'] : full,
+  [KNOWN_ORGS_KEY]: ['acme', 'globex', 'initech'],
+  [HIDDEN_ORGS_KEY]: ['initech'],
+  ...(!scenario.startsWith('home') && { [PR_LIST_KEY]: scenario !== 'settings-list-off' }),
+  ...(scenario === 'home-dismissed' && { [PR_LIST_KEY]: false }),
+  'preview.busy': scenario === 'overview-loading',
   'quack.prefs': { agent: scenario === 'not-installed' ? 'claude-code' : 'cursor', models: { cursor: 'auto', 'claude-code': 'sonnet' } },
-  'quack.recent': [
+  'quack.recent': scenario === 'home-new' ? [] : [
     { owner: 'ProjetoParcas', repo: 'mynah', number: 14, title: 'Local release APK build with release optimizations', questions: 2, at: Date.now() - 3_600_000 },
     { owner: 'ProjetoParcas', repo: 'mynah', number: 11, title: 'Move settings page to the new form API', questions: 4, at: Date.now() - 26 * 3_600_000 },
     { owner: 'ProjetoParcas', repo: 'api', number: 213, title: 'Fix flaky retry test in upload queue', questions: 1, at: Date.now() - 4 * 86_400_000 },
@@ -425,11 +492,12 @@ seedStorage({
 });
 
 const selection = { path: 'mobile/plugins/withReleaseOptimizations.js', startLine: 15, endLine: 30, side: 'new' as const };
-const noSelection = ['empty', 'empty-ci', 'explain-ci', 'important-files', 'loading', 'pr-no-clone', 'clone-failed', 'onboard'].includes(scenario);
+const noSelection = ['empty', 'empty-ci', 'explain-ci', 'important-files', 'loading', 'pr-no-clone', 'cloning', 'clone-failed', 'onboard'].includes(scenario);
 const page: PanelPage = {
   tabId: 1,
+  onGitHub: true,
   pr:
-    ['no-pr', 'no-pr-offline', 'no-pr-setup', 'no-pr-blocked', 'onboard-none', 'settings-problem', 'pick-empty', 'pick-blocked'].includes(scenario)
+    ['no-pr', 'no-pr-offline', 'no-pr-setup', 'no-pr-blocked', 'onboard-none', 'settings-problem', 'pick-empty', 'pick-blocked'].includes(scenario) || scenario.startsWith('overview-') || scenario.startsWith('home')
       ? null
       : {
           owner: 'ProjetoParcas',
@@ -500,7 +568,7 @@ async function type(text: string, send: boolean) {
     await wait(300);
     document.querySelector('.updates')?.scrollIntoView();
   }
-  if (scenario === 'settings' || scenario === 'settings-problem') {
+  if (scenario === 'settings' || scenario === 'settings-list-off' || scenario === 'settings-problem') {
     await wait(100);
     document.querySelector<HTMLButtonElement>('[aria-label="Settings"]')?.click();
   }
@@ -508,9 +576,9 @@ async function type(text: string, send: boolean) {
     await wait(100);
     click('Choose another folder');
   }
-  if (scenario === 'clone-failed') {
+  if (scenario === 'clone-failed' || scenario === 'cloning') {
     await wait(800);
-    click('Clone it for me');
+    click('Clone ');
   }
   if (scenario === 'agent-menu') document.querySelector<HTMLButtonElement>('[aria-label="Agent"]')?.click();
   if (scenario === 'model-menu') document.querySelector<HTMLButtonElement>('[aria-label="Model"]')?.click();

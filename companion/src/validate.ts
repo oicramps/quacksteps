@@ -106,6 +106,7 @@ function validateSelection(s: unknown): CodeSelection {
   return out;
 }
 
+const ACCOUNT = /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/;
 const MAX_HISTORY = 10;
 
 function validateHistory(h: unknown): HistoryTurn[] {
@@ -126,6 +127,12 @@ export function validateMessage(raw: unknown): ExtensionMessage {
     case 'status':
     case 'cancel':
       return { type: m.type, requestId: m.requestId };
+    case 'overview': {
+      const { hiddenOrgs = [] } = raw as { hiddenOrgs?: unknown };
+      // These become part of a search, so only plain account names pass.
+      if (!Array.isArray(hiddenOrgs) || hiddenOrgs.length > 100 || !hiddenOrgs.every((o) => typeof o === 'string' && ACCOUNT.test(o))) fail('invalid hiddenOrgs');
+      return { type: 'overview', requestId: m.requestId, hiddenOrgs: hiddenOrgs as string[] };
+    }
     case 'close_session': {
       const c = raw as { agent?: unknown; sessionId?: unknown };
       if (!AGENTS.includes(c.agent as AgentId)) fail('unknown agent');

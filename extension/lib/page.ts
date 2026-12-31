@@ -23,6 +23,8 @@ export interface PageContext {
 export interface PanelPage extends PageContext {
   /** The GitHub tab the panel follows, for requests to its content script. */
   tabId: number | null;
+  /** That tab is on github.com. Elsewhere the panel still shows the overview. */
+  onGitHub: boolean;
   /** Increments each time the shortcut asks the panel to attach a selection. */
   attachRequest: { seq: number; selection: CodeSelection | null };
   /** Shown above the thread, e.g. when the tab needs a reload. */

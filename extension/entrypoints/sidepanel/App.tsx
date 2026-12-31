@@ -4,7 +4,7 @@ import { browser } from 'wxt/browser';
 import type { CodeSelection, PrRef } from '@quacksteps/shared';
 import { Panel } from '../../components/Panel';
 import { CompanionClient } from '../../lib/client';
-import { parsePrUrl } from '../../lib/github';
+import { isGitHub, parsePrUrl } from '../../lib/github';
 import type { RuntimeMessage, TabRequest } from '../../lib/messages';
 import type { PageContext, PanelPage } from '../../lib/page';
 
@@ -21,6 +21,7 @@ export function App() {
   const client = useMemo(() => new CompanionClient(), []);
   const [tabId, setTabId] = useState<number | null>(null);
   const [context, setContext] = useState<PageContext>({ pr: null, lastSelection: null, theme: systemTheme() });
+  const [onGitHub, setOnGitHub] = useState(false);
   const [notice, setNotice] = useState<string | undefined>();
   const [attachRequest, setAttachRequest] = useState<{ seq: number; selection: CodeSelection | null }>({ seq: 0, selection: null });
   const tabIdRef = useRef<number | null>(null);
@@ -33,6 +34,8 @@ export function App() {
   async function loadTab(tab: Browser.tabs.Tab | undefined) {
     if (!tab?.id) return;
     setTabId(tab.id);
+    // The URL is only readable on GitHub, the one site the extension has access to.
+    setOnGitHub(!!tab.url && isGitHub(tab.url));
     const pr = tab.url ? parsePrUrl(tab.url) : null;
     if (!pr) {
       setContext((c) => ({ pr: null, lastSelection: null, theme: c.theme }));
@@ -89,6 +92,6 @@ export function App() {
     document.body.dataset.theme = context.theme;
   }, [context.theme]);
 
-  const page: PanelPage = { ...context, tabId, attachRequest, notice };
+  const page: PanelPage = { ...context, tabId, onGitHub, attachRequest, notice };
   return <Panel page={page} client={client} />;
 }

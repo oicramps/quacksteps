@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'wxt';
 import { EXTENSION_PUBLIC_KEY, QUACK_VERSION, REPO_URL } from '@quacksteps/shared';
 
@@ -10,12 +11,23 @@ export default defineConfig({
   modules: ['@wxt-dev/module-react'],
   // Not a dot-folder, so the browser's Load unpacked dialog shows it.
   outDir: store ? 'dist/store' : 'dist',
+  hooks: {
+    // Every build but the store's gets the blue icon, so a local copy is easy
+    // to tell from the installed one. `yarn icons` draws both sets.
+    'build:publicAssets': (_, files) => {
+      if (store) return;
+      for (const file of files) {
+        const icon = file.relativeDest.match(/^icon[\\/](\d+\.png)$/);
+        if (icon && 'absoluteSrc' in file) file.absoluteSrc = fileURLToPath(new URL(`./assets/icon-dev/${icon[1]}`, import.meta.url));
+      }
+    },
+  },
   manifest: {
     // The name is the store listing's title (75 characters at most), so it
     // says what Quacksteps does in plain words. short_name is the brand alone.
     // Store copy lives in docs/store-listing.md; keep the two in step.
-    name: 'Quacksteps – Ask Claude Code or Cursor about the GitHub PRs',
-    short_name: 'Quacksteps',
+    name: store ? 'Quacksteps – Ask Claude Code or Cursor about the GitHub PRs' : 'Quacksteps (dev)',
+    short_name: store ? 'Quacksteps' : 'Quacksteps (dev)',
     // The listing's summary and search snippet: 132 characters at most.
     description:
       'Reviewing a PR? Ask your own Claude Code or Cursor about it, next to the diff. It sees the whole repo, and your branch stays put.',
@@ -24,8 +36,7 @@ export default defineConfig({
     ...(!store && { key: EXTENSION_PUBLIC_KEY }),
     permissions: ['nativeMessaging', 'storage', 'sidePanel'],
     host_permissions: ['https://github.com/*'],
-    // The background sets the title per tab; this is what non-GitHub tabs show.
-    action: { default_title: 'Quacksteps works on GitHub. Open a pull request on github.com to ask about it.' },
+    action: { default_title: 'Open Quacksteps' },
     commands: {
       'ask-about-selection': {
         suggested_key: { default: 'Ctrl+Shift+K', mac: 'Command+Shift+K' },

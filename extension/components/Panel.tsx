@@ -21,6 +21,8 @@ import type { PanelPage } from '../lib/page';
 import type { RevealResult, TabRequest } from '../lib/messages';
 import { AgentPicker, ModelPicker, StatusDot, agentLabel, agentNeedsUpdate, agentStateLabel, modelLabel } from './AgentPicker';
 import { AnswerBody } from './CiReport';
+import { HomeIntro, usePrList } from './Home';
+import { HomeSettings, Overview, useAttention } from './Overview';
 import { SuggestedChangeCard } from './SuggestedChange';
 import { Footprints, LiveTrail, TrailRecap } from './ActivityTrail';
 import { DuckError, DuckSuccess, QuackstepsLogo, StatusIcon } from './brand';
@@ -118,7 +120,6 @@ const RECENT_KEY = 'quack.recent';
 /** Set once first-time setup is finished, or skipped because a config already existed. */
 const ONBOARDED_KEY = 'quack.onboarded';
 const MAX_RECENT = 5;
-const REVIEW_REQUESTS_URL = 'https://github.com/pulls/review-requested';
 const SHORTCUT = /Mac/.test(navigator.platform) ? '⌘⇧K' : 'Ctrl+Shift+K';
 /** Earlier turns sent to an agent that joins a thread, newest last. */
 const MAX_HISTORY = 5;
@@ -228,6 +229,8 @@ export function Panel({ page, client }: { page: PanelPage; client: CompanionClie
   threadsRef.current = threads;
 
   const thread = threads[key];
+  const prList = usePrList();
+  const attention = useAttention(!pr && prList.on);
   const agent = prefs.agent;
   const agentStatus = agents.find((b) => b.id === agent);
   const modelFor = (id: AgentId) => prefs.models[id] ?? agents.find((b) => b.id === id)?.models[0] ?? '';
@@ -328,10 +331,11 @@ export function Panel({ page, client }: { page: PanelPage; client: CompanionClie
     busy: Boolean(running) || clone?.status === 'running',
   });
 
-  const checkWorkspace = useCallback(() => {
+  /** `quiet` looks again without showing that it is looking. */
+  const checkWorkspace = useCallback((quiet = false) => {
     if (connection.state !== 'connected' || !connection.workspaceSupported) return;
     const requestId = newRequestId();
-    setWorkspaceBusy(true);
+    if (!quiet) setWorkspaceBusy(true);
     client.send(
       {
         type: 'workspace_check',
@@ -341,9 +345,10 @@ export function Panel({ page, client }: { page: PanelPage; client: CompanionClie
       (msg) => {
         if (msg.type === 'workspace') {
           setWorkspace(msg.workspace);
+          if (quiet) return;
           setWorkspaceFeedback(msg.error || msg.notice ? { error: msg.error, notice: msg.notice } : null);
           setWorkspaceBusy(false);
-        } else if (msg.type === 'event' && msg.event.type === 'error') {
+        } else if (!quiet && msg.type === 'event' && msg.event.type === 'error') {
           setWorkspaceFeedback({ error: msg.event.message });
           setWorkspaceBusy(false);
         }
@@ -467,7 +472,7 @@ export function Panel({ page, client }: { page: PanelPage; client: CompanionClie
     pick: pickFolderSupported ? pickFolder : undefined,
     cancelPick,
     save: saveWorkspace,
-    test: checkWorkspace,
+    test: () => checkWorkspace(),
     openPrivacy: workspace?.canOpenPrivacySettings ? openPrivacy : undefined,
   };
 
@@ -641,9 +646,18 @@ export function Panel({ page, client }: { page: PanelPage; client: CompanionClie
   const matchForPr = workspace?.prMatch?.repo === prRepo ? workspace.prMatch : undefined;
   // A quick check stays invisible; a slow one (the deep search) shows "Looking for…".
   const slowSearch = useDelayed(Boolean(pr) && workspaceBusy && !matchForPr?.found, 600);
-  const cloneHere = clone?.key === key ? clone : null;
+  // After a failed clone, a copy that turns up some other way settles it.
+  const cloneHere = clone?.key === key && !(clone.status === 'failed' && matchForPr?.found) ? clone : null;
   const repoMissing = Boolean(cloneHere && cloneHere.status !== 'done') || slowSearch || matchForPr?.found === false;
   const justCloned = cloneHere?.status === 'done' && matchForPr?.found ? (matchForPr.path ?? cloneHere.path) : null;
+
+  // The failed screen offers a command to run by hand, so look for its result.
+  const cloneFailed = cloneHere?.status === 'failed' && !picking;
+  useEffect(() => {
+    if (!cloneFailed) return;
+    const id = setInterval(() => checkWorkspace(true), 10_000);
+    return () => clearInterval(id);
+  }, [cloneFailed, checkWorkspace]);
 
   function submit() {
     if (loading || cloning) setQueued(!!question.trim());
@@ -807,6 +821,25 @@ export function Panel({ page, client }: { page: PanelPage; client: CompanionClie
     );
   }
 
+  // Offline, the only settings that can change are the ones the browser keeps.
+  if (settingsOpen && !pr) {
+    return (
+      <div className="quack panel">
+        <PanelHeader pickers={pickers} status={{ tone: 'warn', text: 'Companion offline' }} running={false} gear={gear} />
+        <main className="body settings" aria-label="Settings">
+          <div className="settings-title">
+            <h1 className="display">Settings</h1>
+            <button type="button" className="ghost icon-only" aria-label="Close settings" onClick={() => setSettingsOpen(false)}>
+              <Close size={14} />
+            </button>
+          </div>
+          <HomeSettings />
+          <p className="muted small">Connect the companion to change code folders and agents.</p>
+        </main>
+      </div>
+    );
+  }
+
   if (!pr) {
     const status: { tone: Tone; text: string } = offline
       ? { tone: 'warn', text: 'Companion offline' }
@@ -815,21 +848,23 @@ export function Panel({ page, client }: { page: PanelPage; client: CompanionClie
         : agentStatus.state === 'ready'
           ? { tone: 'ok', text: 'Ready' }
           : { tone: 'warn', text: agentStateLabel(agentStatus) };
-    const readiness: { kind: 'success' | 'error' | 'loading'; text: string } = offline
-      ? { kind: 'error', text: 'Can’t reach the companion' }
-      : loading || !agentStatus
+    const readiness: { kind: 'success' | 'error' | 'loading'; text: string } =
+      loading || !agentStatus
         ? { kind: 'loading', text: 'Checking your agents…' }
         : agentStatus.state === 'ready'
           ? { kind: 'success', text: `${agentStatus.label} · ${modelLabel(agent, model)} is ready` }
           : { kind: 'error', text: agentProblemSentence(agentStatus) };
     return (
       <div className="quack panel">
-        <PanelHeader pickers={pickers} status={status} running={false} gear={offline ? undefined : gear} />
+        <PanelHeader pickers={pickers} status={status} running={false} gear={gear} />
         {page.notice && <Banner>{page.notice}</Banner>}
         <NoPullRequest
+          prList={prList}
+          attention={attention}
+          offline={offline ? { error: connection.error, onRetry: checkStatus } : null}
+          onOpen={(url) => openInTab(page, url)}
           recent={recent}
-          readiness={readiness}
-          install={connection.state === 'disconnected' ? { error: connection.error, onRetry: checkStatus } : null}
+          readiness={offline ? null : readiness}
           folderProblem={workspace?.configured && workspaceNeedsSetup(workspace) ? folderProblem(workspace) : null}
           onOpenSettings={() => setSettingsOpen(true)}
         />
@@ -854,9 +889,11 @@ export function Panel({ page, client }: { page: PanelPage; client: CompanionClie
   const canAttach = page.lastSelection && !chips.some((c) => sameSelection(c, page.lastSelection!));
   const canAsk = !!question.trim() && (loading || agentStatus?.state === 'ready') && !running;
   const empty = !thread?.turns.length;
+  // Nothing can be asked until the code is here. While it clones, a question can wait in the box.
+  const setupOnly = !offline && !loading && empty && repoMissing && !cloning && !slowSearch;
   const hint = agentMenuOpen
     ? 'Switching keeps the thread. Different duck, same pond.'
-    : cloning
+    : cloning && queued
       ? 'Sends once the clone finishes'
       : queued
       ? `Sends once ${agentLabel(agent)} is ready`
@@ -905,7 +942,7 @@ export function Panel({ page, client }: { page: PanelPage; client: CompanionClie
                 pr={pr}
                 folders={folders}
                 searching={slowSearch}
-                clone={clone?.key === key && clone.status !== 'done' ? clone : null}
+                clone={cloneHere && cloneHere.status !== 'done' ? cloneHere : null}
                 canClone={cloneSupported}
                 onClone={startClone}
                 onCancelClone={cancelClone}
@@ -919,7 +956,7 @@ export function Panel({ page, client }: { page: PanelPage; client: CompanionClie
                 onAsk={(q) => ask(q)}
               />
             )}
-            {empty && !loading && chips.length > 0 && <SelectionIntro chips={chips} sha={knownSha} />}
+            {empty && !loading && !repoMissing && chips.length > 0 && <SelectionIntro chips={chips} sha={knownSha} />}
             {empty && !loading && !chips.length && !repoMissing && !justCloned && (
               <EmptyAsk
                 failing={checks?.available ? checks.failing : []}
@@ -929,7 +966,7 @@ export function Panel({ page, client }: { page: PanelPage; client: CompanionClie
                 fileCount={pr.files}
               />
             )}
-            {empty && agentStatus?.state === 'ready' && chips.length > 0 && <SelectionSuggestions chips={chips} onPick={(q) => ask(q)} />}
+            {empty && !repoMissing && agentStatus?.state === 'ready' && chips.length > 0 && <SelectionSuggestions chips={chips} onPick={(q) => ask(q)} />}
             {agentStatus && agentStatus.state !== 'ready' && !lastTurn?.error?.fixSteps && (
               <AgentSetup status={agentStatus} onRecheck={checkStatus} />
             )}
@@ -956,78 +993,80 @@ export function Panel({ page, client }: { page: PanelPage; client: CompanionClie
         )}
       </main>
 
-      <footer className="composer">
-        {toast && (
-          <div className="toast" role="status">
-            <DuckSuccess width={64} />
-            <p>
-              <strong>Copied.</strong> Paste it into GitHub’s comment box, then Start a review.
-            </p>
-            <button type="button" className="link" onClick={() => openComment(toast.selection)}>
-              Show
-            </button>
-            <button type="button" className="ghost icon-only" aria-label="Dismiss" onClick={() => setToast(null)}>
-              <Close size={12} />
-            </button>
-          </div>
-        )}
-        {offline ? (
-          <div className="composer-disabled">Connect the companion to ask</div>
-        ) : (
-          <>
-            <div className="attachments" aria-label="Attached context">
-              {!chips.length && !canAttach && <span className="muted small">No code attached · asks about the whole PR</span>}
-              {chips.map((c, i) => (
-                <SelectionChip key={i} selection={c} onRemove={() => setChips(chips.filter((_, j) => j !== i))} />
-              ))}
-              {canAttach && (
-                <button
-                  type="button"
-                  className="chip add"
-                  title="Attach the lines you selected in the diff"
-                  onClick={() => addChip(page.lastSelection!)}
-                >
-                  <Plus size={12} />
-                  <span className="chip-label">{selectionLabel(page.lastSelection!)}</span>
-                </button>
-              )}
+      {!setupOnly && (
+        <footer className="composer">
+          {toast && (
+            <div className="toast" role="status">
+              <DuckSuccess width={64} />
+              <p>
+                <strong>Copied.</strong> Paste it into GitHub’s comment box, then Start a review.
+              </p>
+              <button type="button" className="link" onClick={() => openComment(toast.selection)}>
+                Show
+              </button>
+              <button type="button" className="ghost icon-only" aria-label="Dismiss" onClick={() => setToast(null)}>
+                <Close size={12} />
+              </button>
             </div>
-            <div className="input-box">
-              <textarea
-                ref={inputRef}
-                value={question}
-                rows={Math.min(6, Math.max(2, question.split('\n').length))}
-                placeholder={thread?.turns.length ? 'Ask a follow-up…' : chips.length ? 'Ask about this code…' : 'Ask about this PR…'}
-                onChange={(e) => setQuestion(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                    e.preventDefault();
-                    submit();
-                  }
-                }}
-                aria-label="Question"
-              />
-              <div className="input-foot">
-                <span className="muted small">{hint}</span>
-                {running ? (
-                  <button type="button" className="secondary" onClick={stop}>
-                    <StopSquare /> Stop <kbd>Esc</kbd>
-                  </button>
-                ) : (
+          )}
+          {offline ? (
+            <div className="composer-disabled">Connect the companion to ask</div>
+          ) : (
+            <>
+              <div className="attachments" aria-label="Attached context">
+                {!chips.length && !canAttach && <span className="muted small">No code attached · asks about the whole PR</span>}
+                {chips.map((c, i) => (
+                  <SelectionChip key={i} selection={c} onRemove={() => setChips(chips.filter((_, j) => j !== i))} />
+                ))}
+                {canAttach && (
                   <button
                     type="button"
-                    className={question.trim() && !queued ? 'primary' : 'secondary'}
-                    onClick={submit}
-                    disabled={!canAsk || queued}
+                    className="chip add"
+                    title="Attach the lines you selected in the diff"
+                    onClick={() => addChip(page.lastSelection!)}
                   >
-                    Ask <ArrowUp size={14} />
+                    <Plus size={12} />
+                    <span className="chip-label">{selectionLabel(page.lastSelection!)}</span>
                   </button>
                 )}
               </div>
-            </div>
-          </>
-        )}
-      </footer>
+              <div className="input-box">
+                <textarea
+                  ref={inputRef}
+                  value={question}
+                  rows={Math.min(6, Math.max(2, question.split('\n').length))}
+                  placeholder={cloning ? 'Ask now, it sends when the clone is done' : thread?.turns.length ? 'Ask a follow-up…' : chips.length ? 'Ask about this code…' : 'Ask about this PR…'}
+                  onChange={(e) => setQuestion(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                      e.preventDefault();
+                      submit();
+                    }
+                  }}
+                  aria-label="Question"
+                />
+                <div className="input-foot">
+                  <span className="muted small">{hint}</span>
+                  {running ? (
+                    <button type="button" className="secondary" onClick={stop}>
+                      <StopSquare /> Stop <kbd>Esc</kbd>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className={question.trim() && !queued ? 'primary' : 'secondary'}
+                      onClick={submit}
+                      disabled={!canAsk || queued}
+                    >
+                      Ask <ArrowUp size={14} />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </>
+          )}
+        </footer>
+      )}
     </div>
   );
 }
@@ -1148,78 +1187,117 @@ function StaleBanner({ from, to, disabled, onReask }: { from: string; to: string
 }
 
 function NoPullRequest({
+  prList,
+  attention,
+  offline,
+  onOpen,
   recent,
   readiness,
-  install,
   folderProblem,
   onOpenSettings,
 }: {
+  prList: ReturnType<typeof usePrList>;
+  attention: ReturnType<typeof useAttention>;
+  offline: { error: string; onRetry: () => void } | null;
+  /** Opens a page in the panel's own tab. */
+  onOpen: (url: string) => void;
   recent: RecentPr[];
-  readiness: { kind: 'success' | 'error' | 'loading'; text: string };
-  /** Present when the companion is unreachable, including before any PR is open. */
-  install: { error: string; onRetry: () => void } | null;
+  /** Null while the companion is offline: that is said separately. */
+  readiness: { kind: 'success' | 'error' | 'loading'; text: string } | null;
   /** One sentence when a code folder needs attention. */
   folderProblem: string | null;
   onOpenSettings: () => void;
 }) {
-  return (
-    <div className="body start">
-      <section className="start-head">
-        <QuackstepsLogo size={44} />
-        <div>
-          <h1 className="display">No PR, no quack.</h1>
-          <p className="muted">Open a pull request and the duck takes it from there.</p>
-        </div>
-      </section>
-      <a className="button primary block" href={REVIEW_REQUESTS_URL} target="_blank" rel="noreferrer">
-        Open my review requests
-      </a>
-      {install && (
-        <CompanionOffline
-          error={install.error}
-          onRetry={install.onRetry}
-          detail="Quacksteps needs its local companion before it can read a pull request. Once installed, your browser starts it on its own."
-        />
-      )}
-      {!install && folderProblem && (
-        <button type="button" className="attention" onClick={onOpenSettings}>
-          <Warning size={16} />
-          <span>{folderProblem}</span>
-          <ChevronRight size={14} />
-        </button>
-      )}
-      {recent.length > 0 && (
-        <section className="list-section" aria-labelledby="recent-h">
-          <h2 id="recent-h" className="section-title">
-            Recently quacked about
-          </h2>
-          <div className="list-card">
-            {recent.map((r) => (
-              <button
-                key={prKey(r)}
-                type="button"
-                className="list-row"
-                onClick={() => browser.tabs.update({ url: `https://github.com/${r.owner}/${r.repo}/pull/${r.number}/files` })}
-              >
-                <span className="list-row-text">
-                  <span className="list-row-title">{r.title ?? `Pull request #${r.number}`}</span>
-                  <span className="muted small">
-                    {r.owner}/{r.repo} #{r.number} · {plural(r.questions, 'question')} · {timeAgo(r.at)}
-                  </span>
-                </span>
-                <ChevronRight size={14} />
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
-      {!install && (
-        <div className="start-status" role="status">
-          <StatusIcon kind={readiness.kind} size={14} /> {readiness.text}
-        </div>
-      )}
-    </div>
+  const [fixing, setFixing] = useState(false);
+  if (!prList.loaded) return null;
+  if (offline && fixing) {
+    return (
+      <main className="body">
+        <CompanionOffline error={offline.error} onRetry={offline.onRetry} onBack={() => setFixing(false)} />
+      </main>
+    );
+  }
+  const inviting = !prList.on && !prList.chosen;
+  // The invitation needs the room, so fewer fit beside it.
+  const shown = inviting ? recent.slice(0, 2) : recent;
+  const recentList = shown.length > 0 && (
+    <section className="ov-recent" aria-labelledby="recent-h">
+      <h2 id="recent-h" className="section-title">
+        Recently quacked about
+      </h2>
+      <div className="list-card">
+        {shown.map((r) => (
+          <button key={prKey(r)} type="button" className="list-row" onClick={() => onOpen(`https://github.com/${r.owner}/${r.repo}/pull/${r.number}/files`)}>
+            <span className="list-row-text">
+              <span className="list-row-title">{r.title ?? `Pull request #${r.number}`}</span>
+              <span className="muted small">
+                {r.owner}/{r.repo} #{r.number} · {plural(r.questions, 'question')} · {timeAgo(r.at)}
+              </span>
+            </span>
+            <ChevronRight size={14} />
+          </button>
+        ))}
+      </div>
+    </section>
   );
+  // With the list on, its own screen already says how to connect.
+  const saysOffline = prList.on && attention.state?.problem === 'offline';
+  return (
+    <>
+      <main className="body start">
+        {prList.on ? (
+          <Overview attention={attention} onOpen={onOpen} onTurnOff={() => prList.set(false)} recent={recentList} />
+        ) : (
+          <HomeIntro
+            onFindPr={() => onOpen('https://github.com/pulls')}
+            recent={recentList}
+            invite={inviting ? { onTurnOn: () => prList.set(true), onDismiss: () => prList.set(false) } : null}
+          />
+        )}
+      </main>
+      {offline && !saysOffline ? (
+        <footer className="start-foot flush">
+          <button type="button" className="attention" onClick={() => setFixing(true)}>
+            <Warning size={16} />
+            <span>
+              <b>The companion isn’t running</b>
+              You need it to ask about code.
+            </span>
+            <b>Fix it</b>
+            <ChevronRight size={14} />
+          </button>
+        </footer>
+      ) : folderProblem ? (
+        <footer className="start-foot">
+          <button type="button" className="attention" onClick={onOpenSettings}>
+            <Warning size={16} />
+            <span>{folderProblem}</span>
+            <ChevronRight size={14} />
+          </button>
+        </footer>
+      ) : readiness?.kind === 'error' ? (
+        <footer className="start-foot">
+          <div className="start-status" role="status">
+            <StatusIcon kind={readiness.kind} size={14} /> {readiness.text}
+          </div>
+        </footer>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * Opens a PR in the panel's own tab, so the panel follows it. From a tab that
+ * isn't on GitHub it opens a new one instead, with its own panel, and leaves
+ * the person's page alone.
+ */
+async function openInTab(page: PanelPage, url: string) {
+  if (page.tabId !== null && page.onGitHub) return void browser.tabs.update(page.tabId, { url });
+  const tab = await browser.tabs.create({ url });
+  if (tab.id === undefined) return;
+  browser.sidePanel.setOptions({ tabId: tab.id, path: `sidepanel.html?tabId=${tab.id}`, enabled: true }).catch(() => {});
+  // Works while the click still counts as the person's; otherwise the PR opens without a panel.
+  browser.sidePanel.open({ tabId: tab.id }).catch(() => {});
 }
 
 function workspaceNeedsSetup(w: WorkspaceStatus): boolean {
@@ -1543,17 +1621,17 @@ function AgentSetup({ status, onRecheck }: { status: AgentStatus; onRecheck: () 
 function CompanionOffline({
   error,
   onRetry,
-  detail = 'Quacksteps needs its local companion to read this PR’s code. Once installed, your browser starts it on its own.',
+  onBack,
 }: {
   error: string;
   onRetry: () => void;
-  detail?: string;
+  onBack?: () => void;
 }) {
   return (
     <section className="offline">
       <div>
         <h2 className="display">The duck can’t hear the companion.</h2>
-        <p className="muted">{detail}</p>
+        <p className="muted">Quacksteps needs its local companion to read a PR’s code. Once installed, your browser starts it on its own.</p>
       </div>
       <h3>1. Install it once</h3>
       <CommandBlock command={INSTALL_COMMAND} />
@@ -1563,6 +1641,11 @@ function CompanionOffline({
         <button type="button" className="primary" onClick={onRetry}>
           Retry connection
         </button>
+        {onBack && (
+          <button type="button" className="ghost" onClick={onBack}>
+            Back
+          </button>
+        )}
         <span className="muted small">Also retrying every 5 s</span>
       </div>
       <p className="muted small">
