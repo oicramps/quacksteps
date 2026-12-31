@@ -68,16 +68,14 @@ Quacksteps lets you ask your own AI coding agent about GitHub pull requests, wit
 
 ## Images
 
-In [`store/`](store/), at the sizes the Chrome Web Store asks for. Upload the screenshots in this order. The pull requests, people and repos in them are made up.
+Uploaded to the dashboard by hand and not kept in the repo. The pull requests, people and repos in them are made up. Screenshots are 1280×800, in this order:
 
-| File | Where it goes |
-| --- | --- |
-| [`1-ask.png`](store/1-ask.png) | Screenshot 1 |
-| [`2-check-ci.png`](store/2-check-ci.png) | Screenshot 2 |
-| [`3-review-comment.png`](store/3-review-comment.png) | Screenshot 3 |
-| [`4-suggested-change.png`](store/4-suggested-change.png) | Screenshot 4 |
-| [`5-overview.png`](store/5-overview.png) | Screenshot 5 |
-| [`promo-small.png`](store/promo-small.png) | Small promo tile |
-| [`promo-marquee.png`](store/promo-marquee.png) | Marquee promo tile |
+1. Ask about any PR, right from the diff
+2. Real regression or flaky test?
+3. Turn answers into review comments
+4. Fix your PR with one prompt
+5. See which PRs need you
+
+There are also a small promo tile (440×280) and a marquee (1400×560).
 
 Update the listing once the version with the optional pull request list is live. Screenshot 5, the description and the single purpose all mention it.

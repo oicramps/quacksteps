@@ -8,3 +8,5 @@ dist/
 credentials.json
 *.key
 .DS_Store
+# Store screenshots, uploaded by hand (see docs/store-listing.md)
+docs/store/
