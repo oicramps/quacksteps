@@ -6,6 +6,8 @@
 
 **Ask your own Claude Code or Cursor about the pull request you're reading.**
 
+<img width="1000" height="562" alt="Quacksteps demo: select lines in a GitHub pull request, ask where a value comes from, and get an answer that cites files outside the diff. The wait is sped up 4×." src="https://github.com/user-attachments/assets/a4dab39b-07da-46e0-b023-7b4c9d5b5309" />
+
 Reviewing a PR and wondering where else that function is called, or whether a config change breaks something? Open Quacksteps next to the diff and ask. Your agent looks at the whole repository, not just the lines that changed, and your own branch and uncommitted work stay exactly where they were.
 
 It's two pieces: a side-panel extension for Chrome, Edge and Brave, and a small helper on your machine ([`quack-companion`](https://www.npmjs.com/package/quack-companion)). When you ask, the helper fetches the PR into its own folder (a detached git worktree) and runs your agent there in read-only mode.
