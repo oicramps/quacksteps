@@ -5,6 +5,9 @@ import { log } from './log.ts';
 import { asCommitSha, isSafeRepoPath } from './validate.ts';
 
 const MAX_LINES = 300;
+/** For a file this PR deletes, which the agent can't open in the worktree. */
+const MAX_DELETED_LINES = 2000;
+const MAX_TEXT = 20_000;
 
 /** GitHub names each file's diff anchor "diff-" + SHA-256 of its path. */
 export function fileAnchor(path: string): string {
@@ -20,14 +23,22 @@ async function changedPaths(clone: string, baseSha: string, headSha: string): Pr
 }
 
 /** Reads lines from a committed file with `git show`, so symlinks in the PR can't point outside the repo. */
-async function readLines(clone: string, sha: string, path: string, start: number, end: number): Promise<string | undefined> {
+async function readLines(clone: string, sha: string, path: string, start: number, end: number, max = MAX_LINES): Promise<string | undefined> {
   const commit = asCommitSha(sha);
   if (!commit) return undefined;
   const res = await runGit(['-C', clone, 'show', `${commit}:${path}`], { maxBuffer: 64 * 1024 * 1024 });
   if (res.code !== 0) return undefined;
   const lines = res.stdout.split('\n');
-  const last = Math.min(end, start + MAX_LINES - 1, lines.length);
+  const last = Math.min(end, start + max - 1, lines.length);
   return lines.slice(start - 1, last).join('\n');
+}
+
+/** Whether the commit has the file. Undefined when git can't tell. */
+async function existsAt(clone: string, sha: string, path: string): Promise<boolean | undefined> {
+  const commit = asCommitSha(sha);
+  if (!commit) return undefined;
+  const res = await runGit(['-C', clone, 'ls-tree', '--name-only', commit, '--', `:(top,literal)${path}`]);
+  return res.code === 0 ? res.stdout.trim() !== '' : undefined;
 }
 
 /**
@@ -49,7 +60,14 @@ export async function resolveSelections(
       sel.path = paths.find((p) => fileAnchor(p) === sel.fileAnchor);
       if (!sel.path) log('no changed file matches a selection anchor');
     }
-    if (!sel.text && sel.path && isSafeRepoPath(sel.path) && sel.startLine) {
+    // Next to a comment, `text` only repeats it for older companions; the code is read below.
+    if (sel.comment) sel.text = undefined;
+    if (sel.wholeFile && sel.path && isSafeRepoPath(sel.path)) {
+      // git knows better than the page whether the PR deletes the file.
+      const exists = await existsAt(clone, headSha, sel.path);
+      if (exists !== undefined) sel.side = exists ? 'new' : 'old';
+      sel.text = sel.side === 'old' ? (await readLines(clone, baseSha, sel.path, 1, Infinity, MAX_DELETED_LINES))?.slice(0, MAX_TEXT) : undefined;
+    } else if (!sel.text && sel.path && isSafeRepoPath(sel.path) && sel.startLine) {
       const sha = sel.side === 'old' ? baseSha : headSha;
       sel.text = await readLines(clone, sha, sel.path, sel.startLine, sel.endLine ?? sel.startLine);
     }

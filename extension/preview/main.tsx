@@ -1,5 +1,5 @@
 import { createRoot } from 'react-dom/client';
-import type { AgentEvent, AgentStatus, CompanionMessage, ExtensionMessage, ProgressStep, WorkspaceStatus } from '@quacksteps/shared';
+import type { AgentEvent, AgentStatus, CodeSelection, CompanionMessage, ExtensionMessage, ProgressStep, WorkspaceStatus } from '@quacksteps/shared';
 import { PROTOCOL_VERSION, QUACK_VERSION } from '@quacksteps/shared';
 import '../components/panel.css';
 import { Panel } from '../components/Panel';
@@ -22,7 +22,7 @@ if (params.has('frame')) {
 const SHA = '44b360d9c1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6';
 const NEWER_SHA = '7be03f1a2b3c4d5e6f708192a3b4c5d6e7f80912';
 /** Scenarios that start from a finished answer, then act on it. */
-const AFTER_DONE = ['stale', 'draft', 'posted', 'switch'];
+const AFTER_DONE = ['stale', 'draft', 'posted', 'switch', 'ask-comment-draft'];
 const bothReady = ['error-timeout', 'switch'].includes(scenario);
 
 const agents: AgentStatus[] = [
@@ -492,6 +492,21 @@ seedStorage({
 });
 
 const selection = { path: 'mobile/plugins/withReleaseOptimizations.js', startLine: 15, endLine: 30, side: 'new' as const };
+const mock = 'src/billing/invoice.ts';
+const commentBody = 'Should this also check the invoice isn’t already paid? Deleting a paid invoice breaks the ledger.';
+const reply = { author: 'jo-dev', body: 'Good catch, will look.' };
+/** What the buttons on GitHub's files and comments attach. */
+const attached: Record<string, CodeSelection> = {
+  'ask-file': { path: mock, side: 'new', wholeFile: true },
+  'ask-deleted': { path: 'src/billing/legacy-delete.ts', side: 'old', wholeFile: true },
+  'ask-comment': { path: mock, side: 'new', startLine: 41, endLine: 41, comment: { id: 'discussion_r1', author: 'mara-k', body: commentBody, replies: [reply] } },
+  'ask-comment-long': {
+    path: 'packages/server/src/billing/invoice-service.ts', side: 'new', startLine: 118, endLine: 164,
+    comment: { id: 'discussion_r2', author: 'mara-k', body: `${commentBody} We hit this last spring with credit notes: the row was gone, the ledger entry stayed, and finance had to rebuild the month by hand.`, replies: Array(6).fill(reply) },
+  },
+  'ask-general': { comment: { id: 'issuecomment-1', author: 'lee-p', body: 'Can we ship this behind a flag for the first week?' } },
+};
+attached['ask-comment-draft'] = attached['ask-comment'];
 const noSelection = ['empty', 'empty-ci', 'explain-ci', 'important-files', 'loading', 'pr-no-clone', 'cloning', 'clone-failed', 'onboard'].includes(scenario);
 const page: PanelPage = {
   tabId: 1,
@@ -514,9 +529,9 @@ const page: PanelPage = {
           additions: 25,
           deletions: 3,
         },
-  lastSelection: noSelection ? null : selection,
+  lastSelection: noSelection || attached[scenario] ? null : selection,
   theme: document.body.dataset.theme as 'light' | 'dark',
-  attachRequest: { seq: scenario === 'selection' || (Boolean(scripts[scenario]) && scenario !== 'explain-ci' && scenario !== 'important-files') ? 1 : 0, selection },
+  attachRequest: { seq: scenario === 'selection' || attached[scenario] || (Boolean(scripts[scenario]) && scenario !== 'explain-ci' && scenario !== 'important-files') ? 1 : 0, selection: attached[scenario] ?? selection },
 };
 
 // The preview isn't focused when screenshotted, so the real clipboard would refuse.
@@ -551,6 +566,7 @@ async function type(text: string, send: boolean) {
     await wait(2600);
     click('Show prompt');
   }
+  if (scenario === 'ask-comment-draft') click('Post as reply');
   if (scenario === 'draft' || scenario === 'posted') click('Post as review comment');
   if (scenario === 'posted') {
     await wait(50);

@@ -36,6 +36,7 @@ Behind the scenes, a small helper on your computer fetches the pull request into
 
 WHAT YOU CAN DO
 • Ask about the whole pull request, or select lines in the diff and press ⌘⇧K (Ctrl+Shift+K) to ask about just those
+• Ask about a whole file or a comment with the Ask Quacksteps button next to it
 • Click "Show me" to see which files deserve a careful read, and why
 • When CI fails, find out whether it's the pull request or a flaky job
 • Turn an answer into a review comment you can edit before posting

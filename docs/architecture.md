@@ -15,7 +15,7 @@ Quacksteps is split into three TypeScript workspaces so the browser UI and local
 ```mermaid
 flowchart TB
   subgraph Browser["Chrome / Edge / Brave (Manifest V3)"]
-    CS["github.content.ts<br/>PR metadata, diff selection & Ask button"]
+    CS["github.content.ts<br/>PR metadata, selected lines, files, comments & Ask buttons"]
     SP["Side Panel (React)<br/>Thread UI, CI cards & review drafts"]
     BG["background.ts<br/>Multiplexes 1 native port by requestId"]
     CS -->|"PageContext"| SP
@@ -83,7 +83,7 @@ sequenceDiagram
 1. **Clone discovery (`companion/src/repo.ts`)**: Checks `config.repoPaths` overrides first, then scans `config.scanRoots` up to 2 directory levels deep, matching `git remote get-url origin` (SSH, HTTPS, or `git://`) against `owner/repo`.
 2. **PR commit resolution (`companion/src/pr.ts`)**: Fetches `+pull/<n>/head:refs/pr-review/<n>`. Uses `gh pr view` when available for `baseRefOid`, `headRefOid`, title, and body; falls back to `git fetch` + `git merge-base` when `gh` is absent.
 3. **Serialized worktrees (`companion/src/worktree.ts`)**: Checks out `~/.quack/worktrees/<owner>/<repo>/pr-<n>` detached at `headSha`. Concurrent requests for the same PR wait on an in-memory promise queue (`acquireLock`).
-4. **Symlink-safe line reading (`companion/src/selection.ts`)**: Resolves GitHub's `#diff-<sha256(path)>` anchors against changed files in `baseSha...headSha` and reads snippets via `git show <sha>:<path>` rather than filesystem reads.
+4. **Symlink-safe line reading (`companion/src/selection.ts`)**: Resolves GitHub's `#diff-<sha256(path)>` anchors against changed files in `baseSha...headSha` and reads snippets via `git show <sha>:<path>` rather than filesystem reads. A whole file is read by the agent from the worktree; one the PR deletes is read from `baseSha`. Attached PR comments go into the prompt as untrusted data.
 
 ---
 

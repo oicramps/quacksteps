@@ -14,7 +14,7 @@ It's two pieces: a side-panel extension for Chrome, Edge and Brave, and a small 
 
 ```mermaid
 flowchart LR
-  GH["GitHub PR Tab<br/>(diff & line selection)"] --> EXT["Quacksteps Side Panel<br/>(Chrome / Edge / Brave)"]
+  GH["GitHub PR Tab<br/>(diff, lines, files & comments)"] --> EXT["Quacksteps Side Panel<br/>(Chrome / Edge / Brave)"]
   EXT <-->|"Native Messaging<br/>(stdio)"| COMP["quack-companion<br/>(spawned on demand)"]
   COMP -->|"git fetch pull/N/head"| CLONE["Your Local Clone<br/>(branches untouched)"]
   CLONE --> WT["Detached Worktree<br/>(~/.quack/worktrees)"]

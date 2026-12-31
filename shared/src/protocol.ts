@@ -59,6 +59,22 @@ export interface CodeSelection {
   endLine?: number;
   /** The selected text, so the agent sees the code even when line numbers can't be read. */
   text?: string;
+  /** Asks about the file as a whole. `side: 'old'` marks a file this PR deletes. */
+  wholeFile?: boolean;
+  /** Asks about a comment on the PR. The path and lines, when set, are where it was left. */
+  comment?: ReviewComment;
+}
+
+export interface CommentText {
+  author: string;
+  body: string;
+}
+
+export interface ReviewComment extends CommentText {
+  /** The comment's anchor on GitHub ("discussion_r123", "issuecomment-123"), to open it again. */
+  id?: string;
+  /** Later comments in the same thread, oldest first. */
+  replies?: CommentText[];
 }
 
 // Extension -> companion
