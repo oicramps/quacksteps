@@ -147,3 +147,28 @@ export const Pen = (p: P) => (
     <path d="M9 4.5l2.5 2.5" />
   </Icon>
 );
+
+export const Robot = (p: P) => (
+  <Icon {...p}>
+    <rect x="2.75" y="5.5" width="10.5" height="7.75" rx="2" />
+    <path d="M8 5.5V2.75M6 8.75v1M10 8.75v1" />
+  </Icon>
+);
+/** PRs that build on each other. */
+export const Commit = (p: P) => (
+  <Icon {...p}>
+    <circle cx="8" cy="8" r="2.75" />
+    <path d="M1.5 8h3.75M10.75 8h3.75" />
+  </Icon>
+);
+export const Stack = (p: P) => (
+  <Icon {...p}>
+    <path d="M8 2.5l5.5 2.75L8 8 2.5 5.25zM2.5 8.25L8 11l5.5-2.75M2.5 11L8 13.75 13.5 11" />
+  </Icon>
+);
+/** Saves something onto this computer. */
+export const Download = (p: P) => (
+  <Icon {...p}>
+    <path d="M8 2.5V10M4.75 7L8 10.25 11.25 7M3 13.25h10" />
+  </Icon>
+);

@@ -6,7 +6,7 @@ Quacksteps is split into three TypeScript workspaces so the browser UI and local
 | --- | --- | --- |
 | `@quacksteps/shared` | `shared/` | Wire protocol types, shared constants, and the `quack-ci` JSON report parser |
 | `@quacksteps/extension` | `extension/` | Content script (`github.com`), background native-port multiplexer, and React side panel |
-| `quack-companion` | `companion/` | Local Node.js native messaging host: clone lookup, git worktrees, `gh` CI logs, and AI CLI adapters |
+| `quack-companion` | `companion/` | Local Node.js native messaging host: clone lookup, git worktrees, `gh` for the PR overview and CI logs, and AI CLI adapters |
 
 ---
 
@@ -103,7 +103,8 @@ After every turn, `session.ts` checks `git status --porcelain` in the worktree (
 | Boundary | Mechanism |
 | --- | --- |
 | **Origin allowlist** | `startHost` checks Chrome's `chrome-extension://<id>/` argument before reading `stdin`. The store id is always allowed. The unpacked dev id is allowed only when the launcher was installed with `--dev` (`QUACK_ALLOW_DEV=1`). |
+| **Overview** | Off until someone turns it on, on the home screen or in Settings (`quack.prList` in `storage.local`). `overview.ts` makes two read-only `gh api` requests. The extension starts a companion just for this with `sendNativeMessage` while the panel shows the list, never in the background, and keeps the answer in `storage.session`. That companion shows no menu bar icon and cleans up no worktrees |
 | **No shell execution** | External tools (`git`, `gh`, `cursor-agent`, `claude`) run via `execFile` / `spawn` argument arrays (`exec.ts`), never a shell. Git is additionally locked to `core.hooksPath=/dev/null` and `core.fsmonitor=false`. |
-| **Strict input validation** | `validate.ts` enforces length caps and regexes on all wire fields; model names, branches, session IDs, and workflow names reject leading `-` to block flag injection. Commit ids from `gh` have to match a SHA before they are passed to git. CI logs are redacted before they enter a prompt. |
+| **Strict input validation** | `validate.ts` enforces length caps and regexes on all wire fields; model names, branches, session IDs, and workflow names reject leading `-` to block flag injection. Hidden organisations have to look like account names before they join a search. Commit ids from `gh` have to match a SHA before they are passed to git. CI logs are redacted before they enter a prompt. |
 | **Frame bounds** | Incoming frames cap at 64 MB; outgoing text deltas split at 64 KB (`MAX_TEXT_DELTA`) to stay under Chrome's 1 MB native messaging limit. |
 | **Process tree cleanup** | Subprocesses run in their own process group (`detached: true`) and are killed via `SIGTERM` → `SIGKILL` (`killTree`) on cancel or browser disconnect. |

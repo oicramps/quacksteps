@@ -6,6 +6,7 @@ import { loadConfig } from './config.ts';
 import { MessageDecoder, encodeMessage } from './framing.ts';
 import { log } from './log.ts';
 import { MenuActivity, startMenuBar, type MenuStatus } from './menubar.ts';
+import { readOverview } from './overview.ts';
 import { canPickFolder, pickFolder } from './picker.ts';
 import { cloneRepo } from './clone.ts';
 import { run } from './exec.ts';
@@ -36,17 +37,23 @@ export function startHost(origin: string | undefined): void {
     process.exit(1);
   }
   log('host started', QUACK_VERSION);
-  const bar = startMenuBar();
+  let bar: ReturnType<typeof startMenuBar> | null = null;
   const activity = new MenuActivity();
   const showMenu = (status: MenuStatus | null) => {
-    if (status) bar.update(status);
+    if (status) bar?.update(status);
   };
   // Chrome can exit the host without a clean stdin end. The helper also watches our pid.
-  process.on('exit', () => bar.stop());
+  process.on('exit', () => bar?.stop());
   const config = loadConfig();
-  void enforceRetention(config, (owner, repo) => findClone(config, owner, repo)).catch((err: unknown) => {
-    log('retention failed', err instanceof Error ? err.message : String(err));
-  });
+  // The overview is read every few minutes by a companion that lives only for
+  // that. It must not flash a menu bar icon or clean up worktrees each time.
+  const startSession = () => {
+    if (bar) return;
+    bar = startMenuBar();
+    void enforceRetention(config, (owner, repo) => findClone(config, owner, repo)).catch((err: unknown) => {
+      log('retention failed', err instanceof Error ? err.message : String(err));
+    });
+  };
 
   const send = (message: CompanionMessage) => {
     if (message.type === 'progress') showMenu(activity.progress(message.requestId, message.step));
@@ -84,6 +91,7 @@ export function startHost(origin: string | undefined): void {
   const running = new Map<string, AbortController>();
 
   const handle = (message: ExtensionMessage) => {
+    if (message.type !== 'overview') startSession();
     switch (message.type) {
       case 'status': {
         // Emit an immediate status response so the extension detects the host,
@@ -109,6 +117,14 @@ export function startHost(origin: string | undefined): void {
         }
         break;
       }
+      case 'overview':
+        readOverview(message.hiddenOrgs)
+          .catch((err) => {
+            log('overview failed', String(err));
+            return { problem: 'unreadable' as const };
+          })
+          .then((result) => send({ type: 'overview', requestId: message.requestId, ...result }));
+        break;
       case 'cancel':
         running.get(message.requestId)?.abort();
         showMenu(activity.end(message.requestId));
@@ -237,7 +253,7 @@ export function startHost(origin: string | undefined): void {
     log('port closed, stopping', running.size, 'request(s)');
     for (const c of running.values()) c.abort();
     for (const adapter of Object.values(adapters)) adapter.shutdown?.();
-    bar.stop();
+    bar?.stop();
     setTimeout(() => process.exit(0), 1500).unref();
   });
 }

@@ -3,39 +3,68 @@ import { browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
 import type { CodeSelection, CompanionMessage, ExtensionMessage } from '@quacksteps/shared';
 import { HOST_NAME, QUACK_VERSION, uninstallFeedbackUrl } from '@quacksteps/shared';
+import { PR_LIST_STATE_KEY, type PrListState, HIDDEN_ORGS_KEY, KNOWN_ORGS_KEY, PR_LIST_ON_KEY, nextState } from '../lib/prList';
+import { isGitHub } from '../lib/github';
 import type { FromBackground, RuntimeMessage, TabRequest, ToBackground } from '../lib/messages';
 
 type Port = Browser.runtime.Port;
 
-const isGitHub = (url: string | undefined) => !!url && /^https:\/\/github\.com(\/|$)/.test(url);
-const ON_GITHUB_TITLE = 'Open Quacksteps';
-const OFF_GITHUB_TITLE = 'Quacksteps works on GitHub. Open a pull request on github.com to ask about it.';
+/** Showing the overview reads GitHub again only if the last read is older than this. */
+const PANEL_REFRESH_MS = 20_000;
 
 export default defineBackground(() => {
   // After an uninstall, Chrome opens a short feedback form on GitHub. Only the
   // version is filled in, and nothing is sent unless the person submits it.
   browser.runtime.setUninstallURL(uninstallFeedbackUrl(QUACK_VERSION)).catch(() => {});
 
-  // Each GitHub tab gets its own side panel, which stays with that tab and
+  // Each tab gets its own side panel, which stays with that tab and
   // hides when another tab is in front. There is no window-wide panel.
   // Earlier versions set openPanelOnActionClick, and Chrome keeps that
   // setting, so it is switched off explicitly.
   browser.sidePanel.setPanelBehavior({ openPanelOnActionClick: false }).catch(() => {});
   browser.sidePanel.setOptions({ enabled: false }).catch(() => {});
 
-  // The toolbar icon works only on github.com. Elsewhere it is greyed out,
-  // and its tooltip says why.
-  browser.action.disable().catch(() => {});
-  const syncAction = (tabId: number, url: string | undefined) => {
-    const on = isGitHub(url);
-    (on ? browser.action.enable(tabId) : browser.action.disable(tabId)).catch(() => {});
-    browser.action.setTitle({ tabId, title: on ? ON_GITHUB_TITLE : OFF_GITHUB_TITLE }).catch(() => {});
+  // The icon opens the panel on any page: the overview is useful everywhere.
+  // Earlier versions disabled it outside GitHub, so it is enabled explicitly.
+  browser.action.enable().catch(() => {});
+
+  // What needs attention: only once someone turns the PR list on. Read by a
+  // companion started just for that, when a panel asks, and kept in memory
+  // (storage.session) until the list is turned off or the browser closes.
+  const listOn = async () => (await browser.storage.local.get(PR_LIST_ON_KEY))[PR_LIST_ON_KEY] === true;
+  const readPrList = async () => (await browser.storage.session.get(PR_LIST_STATE_KEY))[PR_LIST_STATE_KEY] as PrListState | undefined;
+  const readList = async (key: string) => ((await browser.storage.local.get(key))[key] as string[] | undefined) ?? [];
+  const askOverview = (hiddenOrgs: string[]) => () =>
+    browser.runtime.sendNativeMessage(HOST_NAME, { type: 'overview', requestId: crypto.randomUUID(), hiddenOrgs } satisfies ExtensionMessage) as Promise<CompanionMessage>;
+  let refreshing: Promise<void> | null = null;
+  const refreshPrList = (maxAge: number): Promise<void> => {
+    // A forced read (the button, or a settings change) must not settle for one already under way.
+    if (refreshing) return maxAge === 0 ? refreshing.then(() => refreshPrList(0)) : refreshing;
+    refreshing = (async () => {
+      if (!(await listOn())) return;
+      const previous = await readPrList();
+      if (!previous || Date.now() - previous.checkedAt >= maxAge) {
+        const state = await nextState(askOverview(await readList(HIDDEN_ORGS_KEY)), previous);
+        if (!(await listOn())) return; // Turned off while it was being read.
+        const known = await readList(KNOWN_ORGS_KEY);
+        const found = [...(state.data?.owners ?? []).map((o) => o.name), ...(state.data?.ssoOrgs ?? [])].filter((o) => !known.includes(o));
+        if (found.length) await browser.storage.local.set({ [KNOWN_ORGS_KEY]: [...known, ...new Set(found)].sort((a, b) => a.localeCompare(b)) });
+        // Last, because Settings reads both when this changes.
+        await browser.storage.session.set({ [PR_LIST_STATE_KEY]: state });
+      }
+    })()
+      .catch(() => {})
+      .finally(() => {
+        refreshing = null;
+      });
+    return refreshing;
   };
-  browser.tabs.query({}).then((tabs) => {
-    for (const tab of tabs) if (tab.id !== undefined) syncAction(tab.id, tab.url);
-  });
-  browser.tabs.onUpdated.addListener((tabId, info, tab) => {
-    if (info.url || info.status === 'loading') syncAction(tabId, tab.url);
+  browser.storage.local.onChanged.addListener((changes) => {
+    if (HIDDEN_ORGS_KEY in changes) void refreshPrList(0);
+    if (PR_LIST_ON_KEY in changes) {
+      if (changes[PR_LIST_ON_KEY].newValue === true) void refreshPrList(PANEL_REFRESH_MS);
+      else void browser.storage.session.remove(PR_LIST_STATE_KEY);
+    }
   });
 
   // Both calls must start before anything asynchronous, or Chrome no longer
@@ -46,7 +75,7 @@ export default defineBackground(() => {
     browser.sidePanel.open({ tabId: tab.id }).catch(() => {});
   };
   browser.action.onClicked.addListener((tab) => {
-    if (isGitHub(tab.url)) openPanel(tab);
+    openPanel(tab);
   });
 
   // Cmd/Ctrl+Shift+K and the in-page "Ask Quacksteps" button open the panel and attach
@@ -78,6 +107,9 @@ export default defineBackground(() => {
       const match = pendingAttach?.tabId === msg.tabId ? pendingAttach : null;
       sendResponse(match);
       if (match) pendingAttach = null;
+    } else if (msg?.kind === 'refresh-pr-list') {
+      refreshPrList(msg.force ? 0 : PANEL_REFRESH_MS).then(() => sendResponse(true));
+      return true; // Answered later.
     }
     return false;
   });

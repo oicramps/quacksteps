@@ -1,6 +1,8 @@
 import type { CodeSelection, PrRef } from '@quacksteps/shared';
 import type { PrStats } from './page';
 
+export const isGitHub = (url: string | undefined) => !!url && /^https:\/\/github\.com(\/|$)/.test(url);
+
 /** Reads owner, repo, PR number and, when the URL pins one, the viewed head commit. */
 export function parsePrUrl(url: string): PrRef | null {
   const { pathname } = new URL(url);

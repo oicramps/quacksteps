@@ -168,7 +168,16 @@ export interface PickFolderRequest {
   pr?: WorkspacePrTarget;
 }
 
+/** What needs the signed-in person's attention, across all their repos. Read with `gh`. */
+export interface OverviewRequest {
+  type: 'overview';
+  requestId: string;
+  /** Organisations and accounts to leave out. */
+  hiddenOrgs?: string[];
+}
+
 export type ExtensionMessage =
+  | OverviewRequest
   | PickFolderRequest
   | CloneRepoRequest
   | OpenPrivacySettingsRequest
@@ -310,6 +319,72 @@ export interface ChecksResponse {
   available: boolean;
 }
 
+/** What changed on a PR after this person last reviewed it. */
+export interface SinceReview {
+  /** Commits by others made after the review, without merges of another branch. 0 when only asked again. */
+  commits: number;
+  /** The review is further back than the commits that were read, so there may be more. */
+  atLeast?: boolean;
+  /** When the first of them was made. */
+  firstAt?: number;
+  /** This person's own verdict, if they gave one. */
+  verdict?: 'approved' | 'changes_requested';
+  /** The commit they reviewed and the newest one, to open only what is new. */
+  range?: [string, string];
+}
+
+/** Times are milliseconds since 1970. A robot's login ends in `[bot]`, as on GitHub's pages. */
+export interface OverviewPr {
+  owner: string;
+  repo: string;
+  number: number;
+  title: string;
+  author: string;
+  openedAt: number;
+  /** When the review was asked for. Absent when nobody was asked. */
+  requestedAt?: number;
+  /** Logins, people first. Without this person's own; that is in `since`. */
+  approvedBy: string[];
+  changesRequestedBy: string[];
+  checksFailing: boolean;
+  /** Review threads nobody resolved yet. */
+  unresolved: number;
+  stack?: { position: number; size: number };
+  /** Set when this person already reviewed it. */
+  since?: SinceReview;
+}
+
+export interface OwnOverviewPr extends OverviewPr {
+  /** The first three need a move from the author, and `waiting` may need a ping. The last two are shown quietly and not counted. */
+  state: 'changes_requested' | 'checks_failing' | 'ready' | 'waiting' | 'robot_approved' | 'draft';
+}
+
+export interface OverviewData {
+  /**
+   * Waiting for this person's review, longest first, then the ones that changed after their review.
+   * Requests another person already approved are left out.
+   */
+  reviews: OverviewPr[];
+  /** Their own PRs: the ones that need a move, then waiting for a review, then robot-approved ones, then drafts. */
+  mine: OwnOverviewPr[];
+  /** GitHub had more PRs than were read, so the counts are a minimum. */
+  more: boolean;
+  /** Organisations whose PRs GitHub hides until `gh` passes their single sign-on. */
+  ssoOrgs: string[];
+  /** Every owner in this result, with how many open PRs it has here, including the ones not listed. */
+  owners: { name: string; open: number }[];
+}
+
+export type OverviewProblem = 'gh_missing' | 'gh_signed_out' | 'unreadable';
+
+export interface OverviewResponse {
+  type: 'overview';
+  requestId: string;
+  /** Exactly one of these is set. */
+  data?: OverviewData;
+  problem?: OverviewProblem;
+}
+
 export interface ProgressMessage {
   type: 'progress';
   requestId: string;
@@ -328,6 +403,7 @@ export type CompanionMessage =
   | CloneProgressResponse
   | ClonedResponse
   | ActionResultResponse
+  | OverviewResponse
   | StatusResponse | ProgressMessage | EventMessage | ChecksResponse | WorkspaceResponse;
 
 export const PROGRESS_LABELS: Record<ProgressStep, string> = {

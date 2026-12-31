@@ -28,4 +28,6 @@ export type RuntimeMessage =
   /** A panel finished loading; the background answers with a selection waiting for its tab, if any. */
   | { kind: 'panel-ready'; tabId: number }
   /** The in-page "Ask Quacksteps" button was clicked; opens the side panel with the selection. */
-  | { kind: 'ask-selection'; selection: CodeSelection };
+  | { kind: 'ask-selection'; selection: CodeSelection }
+  /** Read GitHub for the overview again; answered when it is stored. Without `force`, a fresh enough result is kept. */
+  | { kind: 'refresh-pr-list'; force: boolean };

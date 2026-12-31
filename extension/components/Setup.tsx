@@ -5,7 +5,9 @@ import { StatusDot, agentNeedsUpdate, agentStateLabel, modelLabel } from './Agen
 import { StatusIcon } from './brand';
 import { CommandBlock, FixSteps } from './FixSteps';
 import { type Updates, UpdatesSection } from './Updates';
-import { ChevronRight, Close, Folder, Retry } from './icons';
+import { FOOT } from './ActivityTrail';
+import { ChevronRight, Close, Download, Folder, Retry } from './icons';
+import { HomeSettings } from './Overview';
 
 export type SavePatch = Omit<WorkspaceSaveRequest, 'type' | 'requestId' | 'pr'>;
 export type PickHandler = (result: FolderPickedResponse) => void;
@@ -497,6 +499,30 @@ export function Onboarding({
 }
 
 /** On a PR whose repo isn't on disk: search, then clone or locate. */
+/** Three of the logo's feet, large: landed ones are solid, the rest are dotted outlines. */
+function Feet({ landed, stepping }: { landed: number; stepping?: boolean }) {
+  return (
+    <svg className={`clone-feet${stepping ? ' stepping' : ''}`} viewBox="0 35 420 180" fill="none" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {[
+        [108, 150, -14],
+        [210, 104, 10],
+        [312, 142, -14],
+      ].map(([x, y, turn], i) => (
+        <g key={x} transform={`translate(${x} ${y}) rotate(${turn}) scale(5.2) translate(-18 -12)`}>
+          {i < landed ? (
+            <g className="foot">
+              <path d={FOOT} fill="#ff980f" />
+              <path d="M18 17.2L12.2 8.2M18 17.2V4.8M18 17.2L23.8 8.2" stroke="#ffcc33" strokeWidth="1.2" />
+            </g>
+          ) : (
+            <path className="foot-missing" d={FOOT} strokeWidth="0.56" strokeDasharray="0.02 1.06" />
+          )}
+        </g>
+      ))}
+    </svg>
+  );
+}
+
 export function RepoMissing({
   pr,
   folders,
@@ -522,23 +548,20 @@ export function RepoMissing({
   const pick = folders.pick;
 
   if (clone?.status === 'running') {
+    // Git counts from 0 to 100 for every phase; only the download is worth a number.
+    const progress =
+      clone.phase === 'Receiving objects' && clone.percent !== undefined ? `${clone.percent}%` : /^(Resolving|Updating)/.test(clone.phase) ? 'Unpacking…' : 'Starting…';
     return (
-      <section className="repo-card" role="status" aria-label={`Cloning ${name}`}>
-        <div className="repo-card-head">
-          <StatusIcon kind="loading" size={16} />
-          <h3>Cloning {name}…</h3>
-          <button type="button" className="secondary" onClick={onCancelClone}>
-            Cancel
-          </button>
-        </div>
-        <div className="progress-bar" aria-hidden="true">
-          <span style={{ width: `${clone.percent ?? 4}%` }} />
-        </div>
-        <p className="muted small">
-          {clone.phase}
-          {clone.percent !== undefined ? ` · ${clone.percent}%` : ''} · <code>{clone.dest}</code>
+      <section className="clone-screen" aria-label={`Cloning ${name}`}>
+        <Feet landed={3} stepping />
+        <h2 className="display">Making tracks…</h2>
+        <p>
+          Copying <code>{name}</code> into <code>{clone.into}</code>.
         </p>
-        <p className="muted small">You can type your question now. It sends once the clone is done.</p>
+        <p className="clone-progress">{progress}</p>
+        <button type="button" className="secondary" onClick={onCancelClone}>
+          Cancel
+        </button>
       </section>
     );
   }
@@ -557,91 +580,87 @@ export function RepoMissing({
   }
 
   const failed = clone?.status === 'failed' ? clone : null;
-  const pickButton = pick && !folders.picking && (
-    <button type="button" className={failed ? 'secondary' : 'ghost block'} disabled={folders.busy} onClick={() => pick()}>
-      {failed ? 'Choose folder…' : 'It’s somewhere else · Choose folder…'}
-    </button>
-  );
+  const choose = (kind: 'primary' | 'secondary') =>
+    pick && (
+      <button type="button" className={`${kind} tall`} disabled={folders.busy} onClick={() => pick()}>
+        <Folder size={16} /> Choose its folder
+      </button>
+    );
+  const feedback = folders.feedback?.error && <p className="workspace-msg err">{folders.feedback.error}</p>;
 
   if (failed) {
     return (
-      <section className="repo-card failed" aria-label={`Couldn’t clone ${name}`}>
-        <div className="repo-card-head">
-          <StatusIcon kind="error" size={16} />
-          <h3>Couldn’t clone {name}</h3>
-        </div>
-        <p className="muted">{failed.error}</p>
+      <section className="clone-screen" role="alert">
+        <Feet landed={1} />
+        <h2 className="display">Couldn’t clone {name}</h2>
+        <p>{failed.error}</p>
         {folders.picking ? (
           <PickingNotice onCancel={folders.cancelPick} />
         ) : (
-          <div className="row">
-            <button type="button" className="primary" onClick={() => onClone(failed.into)}>
-              <Retry size={14} /> Try again
+          <div className="clone-pair">
+            <button type="button" className="primary tall" onClick={() => onClone(failed.into)}>
+              <Retry size={16} /> Try again
             </button>
-            {pickButton}
+            {choose('secondary')}
           </div>
         )}
         {failed.command && (
-          <div className="repo-card-manual">
-            <span className="muted small">Or clone it yourself</span>
+          <div className="clone-manual">
+            <p>Or clone it yourself, and it shows up here on its own.</p>
             <CommandBlock command={failed.command} />
-            <span className="muted small">Quack finds it on its own once it’s there.</span>
           </div>
         )}
-        {folders.feedback?.error && <p className="workspace-msg err">{folders.feedback.error}</p>}
+        {feedback}
       </section>
     );
   }
 
-  const detail = workspace?.prMatch?.detail;
+  const offer = canClone && target;
   return (
-    <section className="repo-card" aria-label={`No local copy of ${name}`}>
-      <div className="repo-card-head">
-        <Folder size={16} />
-        <h3>No local copy of {name} yet</h3>
-      </div>
-      <p className="muted">
-        {detail ?? 'Quack looked in your code folders and didn’t find it.'} It needs a clone to read the code around this PR.
+    <section className="clone-screen" aria-label={`No local copy of ${name}`}>
+      <Feet landed={0} />
+      <h2 className="display">Haven’t set foot in here yet.</h2>
+      <p>
+        {workspace?.prMatch?.detail ?? (
+          <>
+            Your agent reads code from your computer, and <code>{name}</code> isn’t there yet.
+          </>
+        )}
       </p>
-      {canClone && target && (
-        <dl className="repo-card-target">
-          <dt>Clone into</dt>
-          <dd>
-            {targets.length > 1 ? (
-              <select value={target} onChange={(e) => setInto(e.target.value)} aria-label="Code folder to clone into">
-                {targets.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <code>{target}</code>
-            )}
-          </dd>
-          <dt>Creates</dt>
-          <dd>
-            <code>
-              {target}/{pr.repo}
-            </code>
-          </dd>
-        </dl>
-      )}
       {folders.picking ? (
         <PickingNotice onCancel={folders.cancelPick} />
       ) : (
-        <div className="stack">
-          {canClone && target && (
-            <button type="button" className="primary block" disabled={folders.busy} onClick={() => onClone(target)}>
-              Clone it for me
-            </button>
+        <>
+          {offer && (
+            <div className="clone-actions">
+              <button type="button" className="primary tall" disabled={folders.busy} onClick={() => onClone(target)}>
+                <Download size={16} /> Clone {name}
+              </button>
+              <p className="clone-into">
+                Saves a copy in{' '}
+                {targets.length > 1 ? (
+                  <select value={target} onChange={(e) => setInto(e.target.value)} aria-label="Code folder to clone into">
+                    {targets.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <code>{target}</code>
+                )}
+              </p>
+              <p className="clone-or">Already have it?</p>
+            </div>
           )}
-          {pickButton}
-        </div>
+          {pick ? (
+            <div className="clone-actions">{choose(offer ? 'secondary' : 'primary')}</div>
+          ) : (
+            <PathForm placeholder={`~/code/${pr.repo}`} busy={folders.busy} onSubmit={(p) => folders.save({ addPath: p })} label="Link" />
+          )}
+        </>
       )}
-      {!pick && !folders.picking && <PathForm placeholder={`~/code/${pr.repo}`} busy={folders.busy} onSubmit={(p) => folders.save({ addPath: p })} label="Link" />}
-      {folders.feedback?.error && <p className="workspace-msg err">{folders.feedback.error}</p>}
-      {canClone && target && <p className="muted small">Uses your git sign-in. Your other clones and branches aren’t touched.</p>}
+      {feedback}
     </section>
   );
 }
@@ -746,6 +765,8 @@ export function SettingsView({
           <Close size={14} />
         </button>
       </div>
+
+      <HomeSettings />
 
       <section className="settings-section" aria-labelledby="set-folders">
         <h2 id="set-folders">Code folders</h2>

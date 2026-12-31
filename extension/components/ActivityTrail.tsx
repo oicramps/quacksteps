@@ -32,11 +32,13 @@ function KindIcon({ kind }: { kind: StepKind }) {
   }
 }
 
+/** The logo's webbed foot. */
+export const FOOT =
+  'M18 21.4Q16.6 21.4 16 20L10.6 8.8Q9.9 6.6 12 6.8Q15.3 10.6 16.8 4.2Q18 1.8 19.2 4.2Q20.7 10.6 24 6.8Q26.1 6.6 25.4 8.8L20 20Q19.4 21.4 18 21.4Z';
+
 /** The logo's foot, for the trail's "still walking" mark. */
 export function Footprints() {
-  const foot = (
-    <path d="M18 21.4Q16.6 21.4 16 20L10.6 8.8Q9.9 6.6 12 6.8Q15.3 10.6 16.8 4.2Q18 1.8 19.2 4.2Q20.7 10.6 24 6.8Q26.1 6.6 25.4 8.8L20 20Q19.4 21.4 18 21.4Z" />
-  );
+  const foot = <path d={FOOT} />;
   return (
     <span className="footprints" aria-hidden="true">
       {[0, 1, 2].map((i) => (

@@ -34,7 +34,7 @@ flowchart TD
   EXT -->|"Chrome Native Messaging"| HOST["quack-companion<br/>started on demand"]
   HOST -->|"1. Fetch the PR commit<br/>into refs/pr-review"| CLONE["Your local clone<br/>working tree stays untouched"]
   HOST -->|"2. Check out a detached worktree"| WT["~/.quack/worktrees"]
-  WT -->|"3. Run the agent read-only"| AI["Cursor or Claude Code<br/>optional: gh CI logs"]
+  WT -->|"3. Run the agent read-only"| AI["Cursor or Claude Code<br/>optional: gh for your PRs and CI logs"]
 ```
 
 ### What Does It Touch on Disk?
@@ -58,7 +58,7 @@ flowchart TD
 | **Runtime** | Node.js `>= 20` and `git >= 2.30` |
 | **Local Clone** | A local git clone of the repository you are reviewing |
 | **AI Agent** | [Cursor CLI](https://cursor.com) (`agent` / `cursor-agent`) and/or [Claude Code](https://docs.anthropic.com/en/docs/claude-code) (`claude`), signed in locally |
-| **GitHub CLI** *(optional)* | [`gh`](https://cli.github.com/), signed in, to unlock **Check CI** (failed job log triage & flake detection) |
+| **GitHub CLI** *(optional)* | [`gh`](https://cli.github.com/), signed in, to unlock the optional list of PRs that need your attention and **Check CI** (failed job log triage & flake detection) |
 | **Menu bar icon** *(optional, macOS)* | Xcode Command Line Tools (`swiftc`), so install can compile the menu bar helper. Quacksteps works without them. |
 
 ---

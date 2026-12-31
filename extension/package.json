@@ -10,7 +10,8 @@
     "build:edge": "wxt build -b edge",
     "zip": "QUACK_STORE=1 wxt zip",
     "preview": "vite --config preview/vite.config.ts",
-    "icons": "mkdir -p public/icon && for s in 16 32 48 128; do rsvg-convert -w $s -h $s assets/icon.svg -o public/icon/$s.png; done",
+    "icons": "mkdir -p public/icon assets/icon-dev && for s in 16 32 48 128; do rsvg-convert -w $s -h $s assets/icon.svg -o public/icon/$s.png && rsvg-convert -w $s -h $s assets/icon-dev.svg -o assets/icon-dev/$s.png; done",
+    "test": "node --test test/*.test.ts",
     "typecheck": "wxt prepare && tsc --noEmit"
   },
   "dependencies": {
